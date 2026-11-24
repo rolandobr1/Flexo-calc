@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
-import { Table as TableIcon } from 'lucide-react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useState } from 'react';
+import { Ruler, Table as TableIcon } from 'lucide-react';
 import logoMultiform from './assets/logo-multiform.svg';
 import isotipo from './assets/isotipo-multiform.svg';
 import { alternativas, calcularConfiguraciones, validarEntrada } from './lib/costo';
@@ -20,6 +20,9 @@ import PasoMontaje from './components/PasoMontaje';
 import PasoResultados from './components/PasoResultados';
 import TablaMangas from './components/TablaMangas';
 import type { Unidad } from './lib/unidades';
+
+// El dieline lleva las plantillas del cajetín (~1.3 MB): se carga solo al abrirlo.
+const PantallaDieline = lazy(() => import('./components/dieline/PantallaDieline'));
 
 const DATOS_VACIOS: DatosFunda = {
   tipo: 'funda',
@@ -39,6 +42,8 @@ export default function App() {
   const [estado, dispatch] = useReducer(medidorReducer, estadoInicial);
   const [showTableModal, setShowTableModal] = useState(false);
   // Unidad en que se escriben las medidas en ①; se recuerda en este navegador.
+  const [pantalla, setPantalla] = useState<'calculadora' | 'dieline'>('calculadora');
+  const [dielineMontado, setDielineMontado] = useState(false);
   const [unidad, setUnidadEstado] = useState<Unidad>(() => {
     try {
       return localStorage.getItem('flexocalc.unidad') === 'mm' ? 'mm' : 'pulg';
@@ -196,6 +201,8 @@ export default function App() {
                 : { label: 'Funda', onClick: () => setPaso('funda') },
             };
 
+  const enDieline = pantalla === 'dieline';
+
   return (
     <div className="min-h-screen bg-neutral-50 text-neutral-900 font-sans p-4 md:p-8 pb-32 md:pb-32">
       <div className="max-w-5xl mx-auto space-y-6">
@@ -208,12 +215,29 @@ export default function App() {
               <p className="text-marca-gris text-xs sm:text-sm">Costos y selección de mangas Comexi F2 ML</p>
             </div>
           </div>
+          {!enDieline && (
+            <button
+              onClick={limpiar}
+              className={`text-xs font-bold text-neutral-400 hover:text-red-600 px-3 py-2 rounded-full ${presionable}`}
+              title="Borra el tamaño, el arte y las zonas"
+            >
+              Nuevo trabajo
+            </button>
+          )}
           <button
-            onClick={limpiar}
-            className={`text-xs font-bold text-neutral-400 hover:text-red-600 px-3 py-2 rounded-full ${presionable}`}
-            title="Borra el tamaño, el arte y las zonas"
+            onClick={() => {
+              setDielineMontado(true);
+              setPantalla(enDieline ? 'calculadora' : 'dieline');
+            }}
+            aria-pressed={enDieline}
+            className={`flex items-center gap-2 text-sm font-bold px-4 py-2 rounded-full border ${presionable} ${
+              enDieline
+                ? 'bg-brand-600 border-brand-600 text-white'
+                : 'text-neutral-700 bg-white border-neutral-200 hover:border-neutral-300'
+            }`}
           >
-            Nuevo trabajo
+            <Ruler className="w-4 h-4" />
+            Dieline
           </button>
           <button
             onClick={() => setShowTableModal(true)}
@@ -224,58 +248,69 @@ export default function App() {
           </button>
         </header>
 
-        <BarraPasos pasos={pasos} activo={paso} onIr={setPaso} />
-
-        {paso === 'funda' && (
-          <PasoFunda
-            datos={datos}
-            onCambio={cambiar}
-            onLargo={cambiarLargo}
-            error={errorFunda}
-            unidad={unidad}
-            onUnidad={setUnidad}
-          />
+        {dielineMontado && (
+          <div hidden={!enDieline}>
+            <Suspense fallback={<p className="text-sm text-neutral-400">Cargando el generador de dielines…</p>}>
+              <PantallaDieline onVolver={() => setPantalla('calculadora')} unidad={unidad} onUnidad={setUnidad} />
+            </Suspense>
+          </div>
         )}
 
-        {paso === 'arte' && (
-          <PasoArte
-            arte={arte}
-            archivo={archivo}
-            estado={estado}
-            dispatch={dispatch}
-            datos={datos}
-            onArte={(a, f) => {
-              setArte(a);
-              setArchivo(f);
-            }}
-            onIrFunda={() => setPaso('funda')}
-          />
-        )}
+        {/* La calculadora queda montada (oculta) para conservar su estado mientras se usa el dieline. */}
+        <div hidden={enDieline} className="space-y-6">
+          <BarraPasos pasos={pasos} activo={paso} onIr={setPaso} />
 
-        {paso === 'montaje' && arte && (
-          <PasoMontaje
-            arte={arte}
-            estado={estado}
-            dispatch={dispatch}
-            datos={datos}
-            lamina={largoPlancha}
-            medicion={medicion}
-            opciones={opciones}
-            elegida={elegida}
-            onElegir={setMangaElegida}
-          />
-        )}
+          {paso === 'funda' && (
+            <PasoFunda
+              datos={datos}
+              onCambio={cambiar}
+              onLargo={cambiarLargo}
+              error={errorFunda}
+              unidad={unidad}
+              onUnidad={setUnidad}
+            />
+          )}
 
-        {paso === 'resultados' && (
-          <PasoResultados
-            datos={datos}
-            medicion={medicion}
-            onIrFunda={() => setPaso('funda')}
-          />
-        )}
+          {paso === 'arte' && (
+            <PasoArte
+              arte={arte}
+              archivo={archivo}
+              estado={estado}
+              dispatch={dispatch}
+              datos={datos}
+              onArte={(a, f) => {
+                setArte(a);
+                setArchivo(f);
+              }}
+              onIrFunda={() => setPaso('funda')}
+            />
+          )}
+
+          {paso === 'montaje' && arte && (
+            <PasoMontaje
+              arte={arte}
+              estado={estado}
+              dispatch={dispatch}
+              datos={datos}
+              lamina={largoPlancha}
+              medicion={medicion}
+              opciones={opciones}
+              elegida={elegida}
+              onElegir={setMangaElegida}
+            />
+          )}
+
+          {paso === 'resultados' && (
+            <PasoResultados
+              datos={datos}
+              medicion={medicion}
+              onIrFunda={() => setPaso('funda')}
+            />
+          )}
+        </div>
       </div>
 
-      <BarraNavegacion {...nav} />
+      {!enDieline && <BarraNavegacion {...nav} />}
 
       <footer className="mt-10 flex items-center justify-center gap-2 text-[11px] font-bold text-neutral-400">
         <img src={isotipo} alt="" className="w-4 h-4" />

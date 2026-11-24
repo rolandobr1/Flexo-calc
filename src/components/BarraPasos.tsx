@@ -3,24 +3,27 @@ import { Check } from 'lucide-react';
 
 export type PasoId = 'funda' | 'arte' | 'montaje' | 'resultados';
 
-export interface InfoPaso {
-  id: PasoId;
+export interface InfoPaso<T extends string = PasoId> {
+  id: T;
   titulo: string;
   completo: boolean;
   disponible: boolean;
 }
 
-export default function BarraPasos({
+export default function BarraPasos<T extends string = PasoId>({
   pasos,
   activo,
   onIr,
 }: {
-  pasos: InfoPaso[];
-  activo: PasoId;
-  onIr: (p: PasoId) => void;
+  pasos: InfoPaso<T>[];
+  activo: T;
+  onIr: (p: T) => void;
 }) {
   return (
-    <nav className="bg-white rounded-3xl shadow-sm border border-neutral-200 p-2 grid grid-cols-2 sm:grid-cols-4 gap-2">
+    <nav
+      className="bg-white rounded-3xl shadow-sm border border-neutral-200 p-2 grid grid-cols-2 sm:[grid-template-columns:repeat(var(--pasos),minmax(0,1fr))] gap-2"
+      style={{ '--pasos': pasos.length } as React.CSSProperties}
+    >
       {pasos.map((p, i) => {
         const esActivo = p.id === activo;
         return (

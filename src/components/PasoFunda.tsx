@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { mangaMasCercana } from '../lib/costo';
 import { presionable } from './BarraNavegacion';
 import { bandasSugeridas, largoEnPlancha, type LargoEs } from '../lib/funda';
-import { aPulgadas, desdePulgadas, mismaMedida, mostrarMedida, type Unidad } from '../lib/unidades';
+import { mostrarMedida, type Unidad } from '../lib/unidades';
+import { Campo, Segmentado, useTextoEnUnidad } from './Campos';
 
 export interface DatosFunda {
   tipo: 'funda' | 'rollo';
@@ -25,109 +26,6 @@ interface Props {
   /** Unidad en que se escriben las medidas (la app guarda siempre pulgadas). */
   unidad: Unidad;
   onUnidad: (u: Unidad) => void;
-}
-
-/** Texto del campo en la unidad elegida, sincronizado con el valor guardado en pulgadas. */
-function useTextoEnUnidad(pulg: string, unidad: Unidad, alCambiar: (pulg: string) => void) {
-  const [txt, setTxt] = useState(() => desdePulgadas(pulg, unidad));
-  // Si cambia la unidad o el valor desde fuera (p. ej. "Nuevo trabajo"), se reescribe;
-  // si es el mismo valor que se está tecleando, se deja como está.
-  useEffect(() => {
-    setTxt((t) => (mismaMedida(t, pulg, unidad) ? t : desdePulgadas(pulg, unidad)));
-  }, [pulg, unidad]);
-  const cambiar = (v: string) => {
-    setTxt(v);
-    alCambiar(aPulgadas(v, unidad));
-  };
-  return [txt, cambiar] as const;
-}
-
-/** Campo numérico: etiqueta, una línea de ayuda y el input, siempre con la misma altura. */
-function Campo({
-  id,
-  etiqueta,
-  ayuda,
-  destacada = false,
-  unidad,
-  value,
-  onChange,
-  ...resto
-}: {
-  id: string;
-  etiqueta: string;
-  ayuda: string;
-  destacada?: boolean;
-  unidad?: string;
-  value: string;
-  onChange: (v: string) => void;
-} & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'id' | 'value' | 'onChange'>) {
-  return (
-    <div>
-      <label htmlFor={id} className="block text-sm font-bold text-neutral-800">
-        {etiqueta}
-      </label>
-      <p
-        className={`mt-0.5 mb-2 text-xs truncate ${destacada ? 'font-bold text-brand-600' : 'text-neutral-500'}`}
-        title={ayuda}
-      >
-        {ayuda}
-      </p>
-      <div className="relative">
-        <input
-          id={id}
-          type="number"
-          inputMode="decimal"
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className={`w-full h-14 px-4 ${unidad ? 'pr-14' : ''} text-lg tabular-nums rounded-2xl border outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out focus:ring-2 focus:ring-brand-500 focus:border-brand-500 ${
-            destacada ? 'bg-brand-50/40 border-brand-200' : 'bg-neutral-50 border-neutral-200'
-          }`}
-          {...resto}
-        />
-        {unidad && (
-          <span className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-neutral-400">
-            {unidad}
-          </span>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** Interruptor segmentado con título y una nota debajo. */
-function Segmentado<T extends string | boolean>({
-  titulo,
-  opciones,
-  valor,
-  onCambio,
-  nota,
-}: {
-  titulo: string;
-  opciones: [T, string][];
-  valor: T;
-  onCambio: (v: T) => void;
-  nota: React.ReactNode;
-}) {
-  return (
-    <div className="space-y-2">
-      <p className="text-xs font-bold text-neutral-600">{titulo}</p>
-      <div className="grid grid-cols-2 bg-neutral-200/70 rounded-xl p-1 gap-1 text-xs">
-        {opciones.map(([v, t]) => (
-          <button
-            key={String(v)}
-            onClick={() => onCambio(v)}
-            aria-pressed={valor === v}
-            className={`h-9 px-3 rounded-lg font-bold whitespace-nowrap ${presionable} ${
-              valor === v ? 'bg-white text-brand-700 shadow' : 'text-neutral-500 hover:text-neutral-800'
-            }`}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
-      <p className="text-[11px] text-neutral-500">{nota}</p>
-    </div>
-  );
 }
 
 export default function PasoFunda({ datos, onCambio, onLargo, error, unidad, onUnidad }: Props) {

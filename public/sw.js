@@ -1,5 +1,5 @@
 /* FlexoCalc Pro: permite abrir la app sin internet después de la primera visita. */
-const CACHE = 'flexocalc-v2';
+const CACHE = 'flexocalc-v3';
 
 self.addEventListener('install', (e) => {
   // Guarda la app completa (incluido el lector de PDF) para poder usarla sin internet.
