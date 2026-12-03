@@ -54,3 +54,33 @@ export function mangasPorCercania(repeticion: number, largoPaquete: number, sola
   }
   return todas.sort((a, b) => Math.abs(a.desarrollo - repeticion) - Math.abs(b.desarrollo - repeticion) || a.reps - b.reps);
 }
+
+/** Todas las repeticiones (desarrollos) de la tabla de mangas, ordenadas y sin repetidos. */
+export function desarrollosDisponibles(): number[] {
+  const todos = MANGA_DATABASE.flatMap((item) => item.rollos);
+  return [...new Set(todos)].sort((a, b) => a - b);
+}
+
+/**
+ * La repetición de la tabla que sigue a `actual` hacia arriba (1) o hacia abajo (−1).
+ * Si `actual` no está en la tabla (escrita a mano), salta a la más próxima en esa dirección.
+ */
+export function siguienteDesarrollo(actual: number, dir: 1 | -1): number {
+  const lista = desarrollosDisponibles();
+  if (!Number.isFinite(actual)) return dir === 1 ? lista[0] : lista[lista.length - 1];
+  if (dir === 1) return lista.find((v) => v > actual + EPS) ?? lista[lista.length - 1];
+  for (let i = lista.length - 1; i >= 0; i--) if (lista[i] < actual - EPS) return lista[i];
+  return lista[0];
+}
+
+/** Mangas (y repeticiones) cuya repetición es exactamente esa medida; vacío si no está en la tabla. */
+export function mangasConDesarrollo(repeticion: number): { manga: number; reps: number }[] {
+  if (!Number.isFinite(repeticion)) return [];
+  const out: { manga: number; reps: number }[] = [];
+  for (const item of MANGA_DATABASE) {
+    item.rollos.forEach((d, i) => {
+      if (Math.abs(d - repeticion) < 1e-6) out.push({ manga: item.mm, reps: i + 1 });
+    });
+  }
+  return out.sort((a, b) => a.reps - b.reps || a.manga - b.manga);
+}

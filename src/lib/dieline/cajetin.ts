@@ -130,9 +130,9 @@ const ES = construir(
     observaciones: { r: [433, 1950, 128, 22], a: 'start', tam: 8 },
     realizadoPor: { r: [772, 1958.2, 220, 12.2], a: 'start', color: AZUL },
     revDesc: { r: [300, 1878.4, 85, 16.6], color: AZUL },
-    revNo: { r: [1193, 1849, 24, 15.8], a: 'start', color: ROJO },
+    revNo: { r: [1196, 1849, 24, 15.8], a: 'start', color: ROJO },
     maquina: { r: [1215, 1905.4, 46, 15], fija: true },
-    manga: { r: [1165, 1932, 17, 13.8] },
+    manga: { r: [1165, 1932, 26, 13.8] }, // celda CIL.: 1160.7–1191.4
     bandas: { r: [1206, 1932.8, 11, 10.7] },
     reps: { r: [1226, 1932.8, 11, 10.7] },
     ...colores(760, 902, [1858.5, 1886.2, 1914.4, 1940.5]),
@@ -160,9 +160,9 @@ const EN = construir(
     observaciones: { r: [438, 1864, 124, 26], a: 'start', tam: 8 },
     realizadoPor: { r: [772, 1874.8, 220, 11.6], a: 'start', color: AZUL },
     revDesc: { r: [300, 1795.3, 85, 16.8], color: AZUL },
-    revNo: { r: [1185, 1767, 26, 15.4], a: 'start', color: ROJO },
+    revNo: { r: [1188, 1767, 26, 15.4], a: 'start', color: ROJO },
     maquina: { r: [1206, 1821.9, 46, 15], fija: true },
-    manga: { r: [1158, 1850, 12.5, 10.6] },
+    manga: { r: [1157, 1850, 26, 10.6] }, // celda CIL.: 1152.5–1183.7
     bandas: { r: [1199, 1849.4, 9.5, 10.6] },
     reps: { r: [1218.5, 1849.4, 9.5, 10.6] },
     ...colores(760, 899, [1775.4, 1802.6, 1830.1, 1856.5]),
@@ -218,21 +218,20 @@ const n = (v: number) => String(+v.toFixed(4));
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function escribir(c: Casilla, valor: string): string {
-  const tapa = `<rect x="${n(c.x)}" y="${n(c.y)}" width="${n(c.ancho)}" height="${n(c.alto)}" fill="#ffffff"/>`;
-  if (!valor) return tapa;
+  if (!valor) return '';
   const { texto, tam } = ajustarTexto((c.prefijo ?? '') + valor, c);
   const x = c.alinear === 'middle' ? c.x + c.ancho / 2 : c.x;
   const y = c.y + c.alto / 2 + tam * 0.36;
   return (
-    tapa +
     `<text x="${n(x)}" y="${n(y)}" font-family="${FUENTE}" font-size="${n(tam)}" fill="${c.color ?? '#231f20'}"` +
     `${c.alinear === 'middle' ? ' text-anchor="middle"' : ''}>${esc(texto)}</text>`
   );
 }
 
 function tapa(t: Tapa): string {
-  const blanco = `<rect x="${n(t.x)}" y="${n(t.y)}" width="${n(t.ancho)}" height="${n(t.alto)}" fill="#ffffff"/>`;
-  if (!t.borde) return blanco;
+  // Sin borde: sus letras ya se quitaron de la plantilla (quitarLetras).
+  if (!t.borde) return '';
+  const blanco = `<rect x="${n(t.x)}" y="${n(t.y)}" width="${n(t.ancho)}" height="${n(t.alto)}" data-tapa="fondo" fill="#ffffff"/>`;
   const m = (t.margen ?? 0) + t.borde / 2;
   return (
     blanco +
@@ -281,10 +280,37 @@ export function inlinarLetras(svg: string): string {
   );
 }
 
-/** Plantilla lista para la hoja (se prepara una sola vez por idioma). */
+type Zona = { x: number; y: number; ancho: number; alto: number };
+const HOLGURA = 1.5 / 72;
+
+/**
+ * Quita las letras de los datos de la referencia (las que empiezan dentro de una zona, en pulgadas)
+ * en vez de taparlas con blanco: así no se tapan las líneas del cajetín.
+ */
+export function quitarLetras(svg: string, zonas: Zona[]): string {
+  return svg.replace(/<path data-letra="[^"]*" transform="matrix\(([^)]*)\)"[^>]*\/>/g, (todo, m: string) => {
+    const v = m.split(',').map(Number);
+    const x = v[4] / 72;
+    const y = v[5] / 72;
+    // La línea base del dato va en la parte de abajo de su casilla; las etiquetas impresas ("Fecha:", "Calibre:")
+    // quedan arriba, así que no se tocan.
+    const dentro = zonas.some(
+      (z) => x >= z.x - HOLGURA && x <= z.x + z.ancho + HOLGURA && y >= z.y + z.alto * 0.15 && y <= z.y + z.alto + HOLGURA,
+    );
+    return dentro ? '' : todo;
+  });
+}
+
+/** Plantilla lista para la hoja (se prepara una sola vez por idioma): sin los datos de la referencia. */
 const preparadas: Partial<Record<Idioma, string>> = {};
 function plantillaLista(idioma: Idioma): string {
-  return (preparadas[idioma] ??= inlinarLetras(limpiarPlantilla(PLANTILLAS[idioma].svg)));
+  const p = PLANTILLAS[idioma];
+  const zonas: Zona[] = [
+    ...Object.values(p.casillas).filter((c) => !c.fija),
+    FECHA_ARRIBA[idioma],
+    ...p.tapas.filter((t) => !t.borde),
+  ];
+  return (preparadas[idioma] ??= quitarLetras(inlinarLetras(limpiarPlantilla(p.svg)), zonas));
 }
 
 /** Convierte "21-10-2026" en "21/10/2026" para la fecha de arriba. */

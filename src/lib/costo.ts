@@ -2,7 +2,7 @@
  * Selección de mangas Comexi F2 ML y costo de planchas.
  * Funciones puras (extraídas de App.tsx).
  */
-import { areaPlancha, areasPorColor, type MedicionArte } from './medicion';
+import { areaPlancha, areasPorColor, MARGEN_PLANCHA, type MedicionArte } from './medicion';
 
 export const MANGA_DATABASE = [
   { mm: 384, rollos: [15.0, 7.5, 5.0, 3.75], fundas: [14.875, 7.375, 4.875, 3.625] },
@@ -74,7 +74,9 @@ export function validarEntrada(e: EntradaCalculo): string | null {
   if (total > MAX_PLATE_LENGTH + 0.1) {
     return `La combinación de Largo (${largo}") y Bandas (${bandas}) excede el límite de ${MAX_PLATE_LENGTH}". Total: ${total.toFixed(2)}"`;
   }
-  const propias = e.medicion ? e.medicion.ajustes.length + (e.medicion.zonasPlancha?.length ?? 0) + (e.medicion.manuales?.length ?? 0) : 0;
+  const propias = e.medicion
+    ? e.medicion.ajustes.length + (e.medicion.zonasPlancha?.length ?? 0) + (e.medicion.manuales?.length ?? 0)
+    : 0;
   if (e.medicion && propias > colores) {
     return 'Hay más ajustes por color que colores.';
   }
@@ -109,8 +111,9 @@ export function calcularConfiguraciones(e: EntradaCalculo): Configuration[] {
       let costoTotal: number;
       let estimado = false;
       if (!e.medicion) {
-        // Alrededor del cilindro se cobra el desarrollo de la manga × repeticiones (regla del proveedor).
-        area = dev * reps * (e.largo * e.bandas);
+        // Alrededor del cilindro se cobra el desarrollo de la manga × repeticiones (regla del proveedor),
+        // más el margen por lado en los dos sentidos, aunque pase el tamaño del cilindro.
+        area = (dev * reps + 2 * MARGEN_PLANCHA) * (e.largo * e.bandas + 2 * MARGEN_PLANCHA);
         costoTotal = area * COSTO_BASE_POR_AREA * IVA * e.colores;
       } else {
         const r = areasFila(e, dev, reps);
@@ -149,7 +152,10 @@ export function calcularConfiguraciones(e: EntradaCalculo): Configuration[] {
  * Misma regla que la primera fila de calcularConfiguraciones: menor diferencia;
  * en empate gana la que queda por encima.
  */
-export function mangaMasCercana(alto: number, tipo: 'funda' | 'rollo'): { manga: number; reps: number; dev: number } | null {
+export function mangaMasCercana(
+  alto: number,
+  tipo: 'funda' | 'rollo',
+): { manga: number; reps: number; dev: number } | null {
   if (!(alto > 0)) return null;
   let mejor: { manga: number; reps: number; dev: number; diff: number; above: boolean } | null = null;
   for (const item of MANGA_DATABASE) {

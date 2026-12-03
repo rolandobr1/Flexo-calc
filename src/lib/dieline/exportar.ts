@@ -10,9 +10,15 @@ function parte(t: string): string {
     .replace(/-+/g, '-');
 }
 
-export function nombreArchivo(codigo: string, empaque: string, idioma: Idioma, ext: 'pdf' | 'svg'): string {
+export function nombreArchivo(
+  codigo: string,
+  empaque: string,
+  idioma: Idioma,
+  ext: 'pdf' | 'svg',
+  tipo: 'dieline' | 'marquillas' = 'dieline',
+): string {
   const partes = [parte(codigo), parte(empaque)].filter(Boolean);
-  return [...partes, 'dieline', idioma.toUpperCase()].join('_') + '.' + ext;
+  return [...partes, tipo, idioma.toUpperCase()].join('_') + '.' + ext;
 }
 
 function descargar(blob: Blob, nombre: string): void {
@@ -30,7 +36,7 @@ export function descargarSvg(svg: string, nombre: string): void {
   descargar(new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n', svg], { type: 'image/svg+xml' }), nombre);
 }
 
-export async function descargarPdf(svg: string, anchoIn: number, altoIn: number, nombre: string): Promise<void> {
+async function crearPdf(svg: string, anchoIn: number, altoIn: number) {
   const [{ jsPDF }, { svg2pdf }] = await Promise.all([import('jspdf'), import('svg2pdf.js')]);
   const doc = new jsPDF({
     unit: 'in',
@@ -50,8 +56,44 @@ export async function descargarPdf(svg: string, anchoIn: number, altoIn: number,
   document.body.appendChild(caja);
   try {
     await svg2pdf(caja.firstElementChild as Element, doc, { x: 0, y: 0, width: anchoIn, height: altoIn });
-    doc.save(nombre);
+    return doc;
   } finally {
     caja.remove();
   }
+}
+
+export async function descargarPdf(svg: string, anchoIn: number, altoIn: number, nombre: string): Promise<void> {
+  (await crearPdf(svg, anchoIn, altoIn)).save(nombre);
+}
+
+/**
+ * Imprime el mismo PDF que se descarga (tamaño real del plano): se carga en un marco oculto y se abre
+ * el cuadro de impresión del navegador. Si el navegador no deja imprimir desde el marco, se abre en otra pestaña.
+ */
+export async function imprimirPdf(svg: string, anchoIn: number, altoIn: number): Promise<void> {
+  const blob = (await crearPdf(svg, anchoIn, altoIn)).output('blob');
+  const url = URL.createObjectURL(blob);
+  document.querySelectorAll('iframe[data-imprimir]').forEach((f) => f.remove());
+  const marco = document.createElement('iframe');
+  marco.dataset.imprimir = '';
+  marco.title = 'Plano para imprimir';
+  marco.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  marco.src = url;
+  marco.onload = () => {
+    try {
+      marco.contentWindow?.focus();
+      marco.contentWindow?.print();
+    } catch {
+      window.open(url, '_blank', 'noopener');
+    }
+  };
+  document.body.appendChild(marco);
+  // Se limpia más tarde: el cuadro de impresión necesita el PDF mientras está abierto.
+  setTimeout(
+    () => {
+      marco.remove();
+      URL.revokeObjectURL(url);
+    },
+    10 * 60 * 1000,
+  );
 }

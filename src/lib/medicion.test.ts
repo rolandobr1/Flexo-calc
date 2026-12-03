@@ -18,24 +18,29 @@ const snow = { x0: 4.0, x1: 34.0, y0: 0.25, y1: 15.25 };
 
 describe('áreas de plancha', () => {
   test('Bananas unidad 504/2 reps/1 banda', () => {
-    expect(areaUnidad(bananas, { largo: 29, dev: 9.75, reps: 2, bandas: 1 }, 1)).toBeCloseTo(21.2 * 19.5, 6);
+    // y: −0.7 … 9.75 + 9.4 + 1 = 20.15 → 20.85 (el margen pasa el borde del cilindro)
+    expect(areaUnidad(bananas, { largo: 29, dev: 9.75, reps: 2, bandas: 1 }, 1)).toBeCloseTo(21.2 * 20.85, 6);
   });
 
-  test('Snowhite plancha completa', () => {
-    expect(areaPlancha(snow, { anchoIn: 38, altoIn: 15.5 }, 1)).toBeCloseTo(32 * 15.5, 6);
+  test('Snowhite plancha completa: el margen se suma aunque pase el cilindro (15.5 → 17)', () => {
+    expect(areaPlancha(snow, { anchoIn: 38, altoIn: 15.5 }, 1)).toBeCloseTo(32 * 17, 6);
   });
 
-  test('recorte por lado: a 0.25" del borde crece solo 0.25"', () => {
-    expect(areaPlancha({ x0: 0.25, x1: 10, y0: 5, y1: 6 }, { anchoIn: 20, altoIn: 20 }, 1)).toBeCloseTo(11 * 3, 6);
+  test('a 0.25" del borde: el margen se suma completo (pasa el borde)', () => {
+    expect(areaPlancha({ x0: 0.25, x1: 10, y0: 5, y1: 6 }, { anchoIn: 20, altoIn: 20 }, 1)).toBeCloseTo(11.75 * 3, 6); // −0.75 … 11
+  });
+
+  test('tope: la plancha más el margen por lado', () => {
+    expect(areaPlancha({ x0: -5, x1: 30, y0: 0, y1: 20 }, { anchoIn: 20, altoIn: 20 }, 1)).toBeCloseTo(22 * 22, 6);
   });
 
   test('réplica con 2 bandas', () => {
-    expect(areaUnidad(bananas, { largo: 29, dev: 9.75, reps: 2, bandas: 2 }, 1)).toBeCloseTo((54 - 3.8) * 19.5, 6);
+    expect(areaUnidad(bananas, { largo: 29, dev: 9.75, reps: 2, bandas: 2 }, 1)).toBeCloseTo((54 - 3.8) * 20.85, 6);
   });
 
-  test('desarrollo menor que la impresión: nunca supera la plancha', () => {
+  test('desarrollo menor que la impresión: nunca supera la plancha más el margen', () => {
     const f = { largo: 29, dev: 7.0, reps: 2, bandas: 1 };
-    expect(areaUnidad(bananas, f, 1)).toBeLessThanOrEqual(29 * 14.0);
+    expect(areaUnidad(bananas, f, 1)).toBeLessThanOrEqual(31 * 16.0);
   });
 });
 
@@ -84,7 +89,7 @@ describe('áreas por color', () => {
     const a = areasPorColor(m, 4, { largo: 19, dev: 7.75, reps: 2, bandas: 2 });
     expect(a).toHaveLength(4);
     expect(a[0]).toBeCloseTo(28 * 15, 6);
-    expect(a.slice(1).every((v) => Math.abs(v - 496) < 1e-6)).toBe(true);
+    expect(a.slice(1).every((v) => Math.abs(v - 32 * 17) < 1e-6)).toBe(true);
   });
 });
 
@@ -114,11 +119,11 @@ describe('arte de solo el frente con dorso impreso', () => {
 });
 
 describe('rectángulo cobrado y conversión inversa', () => {
-  test('rectCobradoUnidad Bananas = 3.8→25 × 0→19.5 y su área = areaUnidad', () => {
+  test('rectCobradoUnidad Bananas = 3.8→25 × −0.7→20.15 (el margen pasa el cilindro) y su área = areaUnidad', () => {
     const fila = { largo: 29, dev: 9.75, reps: 2, bandas: 1 };
     const r = rectCobradoUnidad(bananas, fila, 1);
     expect(r.x0).toBeCloseTo(3.8, 9); expect(r.x1).toBeCloseTo(25, 9);
-    expect(r.y0).toBeCloseTo(0, 9); expect(r.y1).toBeCloseTo(19.5, 9);
+    expect(r.y0).toBeCloseTo(-0.7, 9); expect(r.y1).toBeCloseTo(20.15, 9);
     expect((r.x1 - r.x0) * (r.y1 - r.y0)).toBeCloseTo(areaUnidad(bananas, fila, 1), 9);
   });
 
@@ -137,8 +142,9 @@ describe('rectángulo cobrado y conversión inversa', () => {
 
 describe('zona propia sobre la composición completa (no se repite)', () => {
   const fila = { largo: 19, dev: 7.75, reps: 2, bandas: 2 }; // plancha 38 × 15.5
-  test('rectCobradoPlancha: zona + margen, recortada a la plancha', () => {
-    expect(rectCobradoPlancha({ x0: 20, x1: 34, y0: 8, y1: 15 }, fila, 1)).toEqual({ x0: 19, x1: 35, y0: 7, y1: 15.5 });
+  test('rectCobradoPlancha: zona + margen completo (hasta la plancha + el margen)', () => {
+    expect(rectCobradoPlancha({ x0: 20, x1: 34, y0: 8, y1: 15 }, fila, 1)).toEqual({ x0: 19, x1: 35, y0: 7, y1: 16 });
+    expect(rectCobradoPlancha({ x0: 30, x1: 40, y0: 8, y1: 20 }, fila, 1)).toEqual({ x0: 29, x1: 39, y0: 7, y1: 16.5 });
   });
 
   test('areasPorColor: la zona de plancha cuenta tal cual, el resto usa la general replicada', () => {
@@ -151,8 +157,8 @@ describe('zona propia sobre la composición completa (no se repite)', () => {
       margenIn: 1,
     };
     const a = areasPorColor(m, 4, fila);
-    expect(a[0]).toBeCloseTo(16 * 8.5, 9);
-    expect(a.slice(1).every((v) => Math.abs(v - 32 * 15.5) < 1e-9)).toBe(true);
+    expect(a[0]).toBeCloseTo(16 * 9, 9);
+    expect(a.slice(1).every((v) => Math.abs(v - 32 * 17) < 1e-9)).toBe(true);
   });
 
   test('conDorso no mueve las zonas de plancha', () => {

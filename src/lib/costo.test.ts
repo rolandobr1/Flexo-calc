@@ -15,14 +15,20 @@ const snowhite = (ajustes: MedicionArte['ajustes'] = []): MedicionArte => ({
 });
 
 describe('calcularConfiguraciones', () => {
-  test('sin medición: alrededor del cilindro se cobra desarrollo × repeticiones (regla del proveedor)', () => {
+  test('sin medición: (desarrollo × repeticiones + 2") × (largo × bandas + 2"): 1" de margen por lado aunque pase el cilindro', () => {
     const r = calcularConfiguraciones({ ...base, medicion: null });
     expect(r).toHaveLength(8);
     expect(r[0]).toMatchObject({ manga: 404, reps: 2, exactDev: 7.75, diff: 0, estimado: false });
-    expect(r[0].costoTotal).toBeCloseTo(834.024, 3); // desarrollo = alto: mismo precio que antes
-    r.forEach((c) => expect(c.costoTotal).toBeCloseTo(c.exactDev * c.reps * 19 * 2 * 0.3 * 1.18 * 4, 6));
+    expect(r[0].area).toBeCloseTo(17.5 * 40, 9); // 15.5 + 2 por 38 + 2
+    r.forEach((c) => expect(c.costoTotal).toBeCloseTo((c.exactDev * c.reps + 2) * (19 * 2 + 2) * 0.3 * 1.18 * 4, 6));
     const fila800 = r.find((c) => c.manga === 800 && c.reps === 4)!; // desarrollo 7.71 ≠ alto 7.75
-    expect(fila800.area).toBeCloseTo(7.71 * 4 * 19 * 2, 6);
+    expect(fila800.area).toBeCloseTo((7.71 * 4 + 2) * 40, 6);
+  });
+
+  test('manga 384 (15"): la plancha alrededor del cilindro se cobra de 17"', () => {
+    const r = calcularConfiguraciones({ ancho: 15, largo: 29, colores: 1, bandas: 1, tipo: 'rollo', medicion: null });
+    const f = r.find((c) => c.manga === 384 && c.reps === 1)!;
+    expect(f.area).toBeCloseTo(17 * 31, 9);
   });
 
   test('medir una impresión que cubre toda la funda nunca cuesta más que no medir; igual si desarrollo = alto', () => {
@@ -38,27 +44,27 @@ describe('calcularConfiguraciones', () => {
     const con = calcularConfiguraciones({ ...e, medicion: med });
     sin.forEach((c, i) => expect(con[i].costoTotal).toBeLessThanOrEqual(c.costoTotal + 1e-9));
     const i504 = sin.findIndex((c) => c.manga === 504 && c.reps === 2); // desarrollo 9.75 = alto
-    expect(con[i504].costoTotal).toBeCloseTo(sin[i504].costoTotal, 6);
-    // Con el margen de 1" el rectángulo se recorta a la plancha: también igual.
+    // Con el margen de 1" medido: igual que no medir donde el desarrollo es el alto; nunca más caro.
     const conMargen = calcularConfiguraciones({ ...e, medicion: { ...med, margenIn: 1 } });
-    sin.forEach((c, i) => expect(conMargen[i].costoTotal).toBeCloseTo(c.costoTotal, 6));
+    sin.forEach((c, i) => expect(conMargen[i].costoTotal).toBeLessThanOrEqual(c.costoTotal + 1e-9));
+    expect(conMargen[i504].costoTotal).toBeCloseTo(sin[i504].costoTotal, 6);
   });
 
-  test('Snowhite modo plancha: 702.34, exacto en la fila del arte', () => {
+  test('Snowhite modo plancha: 770.30 (antes 702.34: el margen ya no se recorta al cilindro), exacto en la fila del arte', () => {
     const r = calcularConfiguraciones({ ...base, medicion: snowhite() });
     const fila = r.find((c) => c.manga === 404 && c.reps === 2)!;
-    expect(fila.costoTotal).toBeCloseTo(702.336, 3);
+    expect(fila.costoTotal).toBeCloseTo(770.304, 3); // 32 × 17 × 4 colores × 0.3 × 1.18
     expect(fila.estimado).toBe(false);
     expect(r.filter((c) => c.reps !== 2).every((c) => c.estimado)).toBe(true);
   });
 
-  test('Snowhite + ajuste del negro: 675.43', () => {
+  test('Snowhite + ajuste del negro: 726.41 (antes 675.43)', () => {
     const med = snowhite([{ tinta: 'Negro', rect: { x0: 6, x1: 32, y0: 1, y1: 14 } }]);
     const fila = calcularConfiguraciones({ ...base, medicion: med }).find((c) => c.manga === 404 && c.reps === 2)!;
-    expect(fila.costoTotal).toBeCloseTo(675.432, 3);
+    expect(fila.costoTotal).toBeCloseTo(726.408, 3); // (28 × 15 + 3 × 32 × 17) × 0.354
   });
 
-  test('Bananas modo unidad: 504/2 = 413.4 por color, no estimado', () => {
+  test('Bananas modo unidad: 504/2 = 21.2 × 20.85 = 442.02 por color (antes 413.4), no estimado', () => {
     const med: MedicionArte = {
       modo: 'unidad',
       marco: { anchoIn: 29, altoIn: 9.75 },
@@ -68,8 +74,8 @@ describe('calcularConfiguraciones', () => {
     };
     const r = calcularConfiguraciones({ ancho: 9.75, largo: 29, colores: 4, bandas: 1, tipo: 'funda', medicion: med });
     const fila = r.find((c) => c.manga === 504 && c.reps === 2)!;
-    expect(fila.costoTotal).toBeCloseTo(413.4 * 0.354 * 4, 3);
-    expect(fila.area).toBeCloseTo(413.4, 6);
+    expect(fila.costoTotal).toBeCloseTo(442.02 * 0.354 * 4, 3);
+    expect(fila.area).toBeCloseTo(442.02, 6);
     expect(r.every((c) => !c.estimado)).toBe(true);
   });
 });

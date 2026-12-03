@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { mangasPorCercania, opcionesManga } from './manga';
+import { desarrollosDisponibles, mangasConDesarrollo, mangasPorCercania, opcionesManga, siguienteDesarrollo } from './manga';
 
 const id = (o: { manga: number; reps: number }) => `${o.manga}·${o.reps}`;
 
@@ -54,5 +54,40 @@ describe('mangasPorCercania (repetición fijada por el cliente)', () => {
     const l = mangasPorCercania(22.875, 19.2, 2);
     const iguales = l.filter((o) => o.desarrollo === l[0].desarrollo);
     expect(iguales.map((o) => o.reps)).toEqual([...iguales.map((o) => o.reps)].sort((a, b) => a - b));
+  });
+});
+
+describe('siguienteDesarrollo (subir o bajar la distancia entre marquillas por la tabla)', () => {
+  const lista = desarrollosDisponibles();
+  test('lista ordenada, sin repetidos, con 22.875 y 22.937', () => {
+    expect(lista).toEqual([...new Set(lista)].sort((a, b) => a - b));
+    expect(lista).toContain(22.875);
+    expect(lista).toContain(22.937);
+  });
+  test('desde una medida de la tabla salta a la vecina', () => {
+    const i = lista.indexOf(22.875);
+    expect(siguienteDesarrollo(22.875, 1)).toBe(lista[i + 1]);
+    expect(siguienteDesarrollo(22.875, -1)).toBe(lista[i - 1]);
+  });
+  test('desde una medida escrita a mano salta a la de la tabla más próxima en esa dirección', () => {
+    expect(siguienteDesarrollo(22.9, 1)).toBe(22.937);
+    expect(siguienteDesarrollo(22.9, -1)).toBe(22.875);
+  });
+  test('en los extremos se queda; sin valor empieza por la primera o la última', () => {
+    expect(siguienteDesarrollo(lista[lista.length - 1], 1)).toBe(lista[lista.length - 1]);
+    expect(siguienteDesarrollo(lista[0], -1)).toBe(lista[0]);
+    expect(siguienteDesarrollo(NaN, 1)).toBe(lista[0]);
+    expect(siguienteDesarrollo(NaN, -1)).toBe(lista[lista.length - 1]);
+  });
+});
+
+describe('mangasConDesarrollo (a qué manga pertenece una distancia entre marquillas)', () => {
+  test('22.875 es la 584 · 1 rep; 22.937 la 1170 · 2 rep', () => {
+    expect(mangasConDesarrollo(22.875)).toContainEqual({ manga: 584, reps: 1 });
+    expect(mangasConDesarrollo(22.937)).toContainEqual({ manga: 1170, reps: 2 });
+  });
+  test('una medida que no está en la tabla no pertenece a ninguna', () => {
+    expect(mangasConDesarrollo(22.9)).toEqual([]);
+    expect(mangasConDesarrollo(NaN)).toEqual([]);
   });
 });

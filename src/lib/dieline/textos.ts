@@ -5,7 +5,16 @@ export type Idioma = 'es' | 'en';
 
 export const TEXTOS: Record<
   Idioma,
-  { anchoRollo: string; distancia: string; sinTinta: string; marquilla: string; centrada: string; desdeAbajo: string }
+  {
+    anchoRollo: string;
+    distancia: string;
+    sinTinta: string;
+    marquilla: string;
+    centrada: string;
+    desdeAbajo: string;
+    desarrollo: string;
+    anchoTotal: string;
+  }
 > = {
   es: {
     anchoRollo: 'ANCHO DE ROLLO',
@@ -14,6 +23,8 @@ export const TEXTOS: Record<
     marquilla: 'MARQUILLA',
     centrada: 'centrada',
     desdeAbajo: 'desde abajo',
+    desarrollo: 'DESARROLLO DEL CILINDRO',
+    anchoTotal: 'ANCHO TOTAL',
   },
   en: {
     anchoRollo: 'ROLL WIDTH',
@@ -22,6 +33,8 @@ export const TEXTOS: Record<
     marquilla: 'EYE MARK',
     centrada: 'centered',
     desdeAbajo: 'from bottom',
+    desarrollo: 'CYLINDER REPEAT',
+    anchoTotal: 'TOTAL WIDTH',
   },
 };
 

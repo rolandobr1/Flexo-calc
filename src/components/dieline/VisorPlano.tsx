@@ -5,11 +5,22 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Maximize, Minus, Plus } from 'lucide-react';
 import { presionable } from '../BarraNavegacion';
-import { limitarZoom, pasoZoom, scrollTrasZoom } from '../../lib/dieline/zoom';
+import { ajusteVisor, limitarZoom, pasoZoom, scrollTrasZoom } from '../../lib/dieline/zoom';
 
 const MARGEN = 12; // px alrededor de la hoja
 
-export default function VisorPlano({ svg, ancho, alto }: { svg: string; ancho: number; alto: number }) {
+export default function VisorPlano({
+  svg,
+  ancho,
+  alto,
+  compacto = false,
+}: {
+  svg: string;
+  ancho: number;
+  alto: number;
+  /** Visor más bajo y sin la ayuda de teclas (vista previa al lado del formulario). */
+  compacto?: boolean;
+}) {
   const visor = useRef<HTMLDivElement>(null);
   const [tam, setTam] = useState({ w: 0, h: 0 });
   const [zoom, setZoom] = useState(1);
@@ -19,14 +30,18 @@ export default function VisorPlano({ svg, ancho, alto }: { svg: string; ancho: n
   useEffect(() => {
     const el = visor.current;
     if (!el) return;
-    const medir = () => setTam({ w: el.clientWidth, h: el.clientHeight });
+    // Solo si cambia de verdad: evita volver a dibujar por el mismo tamaño.
+    const medir = () =>
+      setTam((t) =>
+        t.w === el.clientWidth && t.h === el.clientHeight ? t : { w: el.clientWidth, h: el.clientHeight },
+      );
     medir();
     const ro = new ResizeObserver(medir);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
-  const ajuste = tam.w && tam.h ? Math.min((tam.w - 2 * MARGEN) / ancho, (tam.h - 2 * MARGEN) / alto) : 0;
+  const ajuste = ajusteVisor(tam.w, tam.h, ancho, alto, MARGEN);
   const anchoPx = (z: number) => ancho * ajuste * z;
   const desfase = (z: number) => Math.max(0, (tam.w - anchoPx(z) - 2 * MARGEN) / 2) + MARGEN;
 
@@ -89,7 +104,11 @@ export default function VisorPlano({ svg, ancho, alto }: { svg: string; ancho: n
     if (punteros.current.size === 2 && pellizco.current) {
       const [a, b] = [...punteros.current.values()];
       const r = el.getBoundingClientRect();
-      zoomEn((pellizco.current.z * distancia()) / pellizco.current.d, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
+      zoomEn(
+        (pellizco.current.z * distancia()) / pellizco.current.d,
+        (a.x + b.x) / 2 - r.left,
+        (a.y + b.y) / 2 - r.top,
+      );
     } else if (punteros.current.size === 1) {
       el.scrollLeft -= e.clientX - antes.x;
       el.scrollTop -= e.clientY - antes.y;
@@ -105,13 +124,23 @@ export default function VisorPlano({ svg, ancho, alto }: { svg: string; ancho: n
   return (
     <div className="bg-white rounded-3xl border border-neutral-200 overflow-hidden">
       <div className="flex items-center gap-1 px-3 py-2 border-b border-neutral-100">
-        <button aria-label="Alejar" className={boton} disabled={zoom <= 1} onClick={() => enCentro(pasoZoom(zoomRef.current, -1))}>
+        <button
+          aria-label="Alejar"
+          className={boton}
+          disabled={zoom <= 1}
+          onClick={() => enCentro(pasoZoom(zoomRef.current, -1))}
+        >
           <Minus className="w-4 h-4" />
         </button>
         <span data-testid="dl-zoom" className="w-14 text-center text-xs font-bold tabular-nums text-neutral-700">
           {Math.round(zoom * 100)} %
         </span>
-        <button aria-label="Acercar" className={boton} disabled={zoom >= 8} onClick={() => enCentro(pasoZoom(zoomRef.current, 1))}>
+        <button
+          aria-label="Acercar"
+          className={boton}
+          disabled={zoom >= 8}
+          onClick={() => enCentro(pasoZoom(zoomRef.current, 1))}
+        >
           <Plus className="w-4 h-4" />
         </button>
         <button
@@ -121,7 +150,9 @@ export default function VisorPlano({ svg, ancho, alto }: { svg: string; ancho: n
         >
           <Maximize className="w-3.5 h-3.5" /> Ajustar
         </button>
-        <span className="ml-auto hidden sm:block text-[11px] text-neutral-400">Ctrl + rueda para acercar · arrastra para mover</span>
+        <span className={`ml-auto hidden text-[11px] text-neutral-400 ${compacto ? 'xl:block' : 'sm:block'}`}>
+          Ctrl + rueda para acercar · arrastra para mover
+        </span>
       </div>
       <div
         ref={visor}
@@ -132,7 +163,7 @@ export default function VisorPlano({ svg, ancho, alto }: { svg: string; ancho: n
         onPointerUp={soltar}
         onPointerCancel={soltar}
         onLostPointerCapture={soltar}
-        className="relative h-[min(75vh,900px)] overflow-auto bg-neutral-100 cursor-grab active:cursor-grabbing select-none touch-none"
+        className={`relative ${compacto ? 'h-[min(60vh,620px)]' : 'h-[min(75vh,900px)]'} overflow-auto [scrollbar-gutter:stable] bg-neutral-100 cursor-grab active:cursor-grabbing select-none touch-none`}
       >
         {ajuste > 0 && (
           <div

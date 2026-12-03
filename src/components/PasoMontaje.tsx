@@ -4,7 +4,7 @@
 import React, { useEffect, useMemo, useRef, useState, type Dispatch } from 'react';
 import { AlertTriangle, Pencil, RotateCcw, Star } from 'lucide-react';
 import type { Configuration } from '../lib/costo';
-import type { MedicionArte } from '../lib/medicion';
+import { MARGEN_PLANCHA, type MedicionArte } from '../lib/medicion';
 import { montaje } from '../lib/montaje';
 import type { ArteCargado } from '../services/cargarArte';
 import { tintasVisibles, unidadDeArte, type AccionMedidor, type EstadoMedidor } from './medidorEstado';
@@ -156,7 +156,8 @@ export default function PasoMontaje({
           </div>
           <p className="text-xs text-neutral-600">
             Plancha: <b>{pulg(mon.plancha.ancho)}</b> a lo largo ({elegida.bands} banda(s) × lámina {pulg(lamina)}) ×{' '}
-            <b>{pulg(mon.plancha.alto)}</b> alrededor ({elegida.reps} rep × {elegida.exactDev.toFixed(3)}")
+            <b>{pulg(mon.plancha.alto)}</b> alrededor ({elegida.reps} rep × {elegida.exactDev.toFixed(3)}") · se cobra con{' '}
+            {medicion ? medicion.margenIn : MARGEN_PLANCHA}" de margen por lado, aunque pase el cilindro
           </p>
           {mon.traslape && (
             <p className="text-xs font-bold text-red-600 flex items-center gap-1">

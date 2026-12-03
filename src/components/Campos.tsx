@@ -28,6 +28,7 @@ export function Campo({
   value,
   onChange,
   compacto = false,
+  pasos,
   ...resto
 }: {
   id: string;
@@ -39,6 +40,8 @@ export function Campo({
   onChange: (v: string) => void;
   /** Más bajo y sin la línea de ayuda (queda como texto al pasar el mouse). */
   compacto?: boolean;
+  /** Flechas ▲▼ (y teclas ↑↓) que en vez de sumar 1 llaman a esta función con la dirección. */
+  pasos?: (dir: 1 | -1) => void;
 } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'id' | 'value' | 'onChange'>) {
   return (
     <div title={compacto ? ayuda : undefined}>
@@ -63,11 +66,40 @@ export function Campo({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           aria-label={etiqueta ? undefined : ayuda}
-          className={`w-full ${compacto ? `h-11 px-3 ${unidad ? 'pr-11' : ''} text-base` : `h-14 px-4 ${unidad ? 'pr-14' : ''} text-lg`} tabular-nums rounded-2xl border outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out focus:ring-2 focus:ring-brand-500 focus:border-brand-500 disabled:opacity-60 disabled:cursor-not-allowed ${
+          onKeyDown={
+            pasos
+              ? (e) => {
+                  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    pasos(e.key === 'ArrowUp' ? 1 : -1);
+                  }
+                }
+              : undefined
+          }
+          className={`w-full ${compacto ? `h-11 px-3 ${unidad ? (pasos ? 'pr-16' : 'pr-11') : ''} text-base` : `h-14 px-4 ${unidad ? (pasos ? 'pr-20' : 'pr-14') : ''} text-lg`} ${
+            pasos ? '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none' : ''
+          } tabular-nums rounded-2xl border outline-none transition-[background-color,border-color,box-shadow] duration-150 ease-out focus:ring-2 focus:ring-brand-500 focus:border-brand-500 disabled:opacity-60 disabled:cursor-not-allowed ${
             destacada ? 'bg-brand-50/40 border-brand-200' : 'bg-neutral-50 border-neutral-200'
           }`}
           {...resto}
         />
+        {pasos && (
+          <div className={`absolute top-1/2 -translate-y-1/2 flex flex-col ${unidad ? (compacto ? 'right-9' : 'right-11') : 'right-2'}`}>
+            {([1, -1] as const).map((dir) => (
+              <button
+                key={dir}
+                type="button"
+                tabIndex={-1}
+                aria-label={dir === 1 ? 'Subir a la siguiente de la tabla' : 'Bajar a la anterior de la tabla'}
+                disabled={resto.disabled}
+                onClick={() => pasos(dir)}
+                className="w-6 h-4 grid place-items-center text-[9px] leading-none text-neutral-500 hover:text-brand-600 disabled:opacity-40 disabled:pointer-events-none"
+              >
+                {dir === 1 ? '▲' : '▼'}
+              </button>
+            ))}
+          </div>
+        )}
         {unidad && (
           <span
             className={`pointer-events-none absolute ${compacto ? 'right-3' : 'right-4'} top-1/2 -translate-y-1/2 text-xs font-bold text-neutral-400`}

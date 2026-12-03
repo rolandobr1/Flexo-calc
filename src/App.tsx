@@ -4,7 +4,7 @@
  */
 
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useState } from 'react';
-import { Ruler, Table as TableIcon } from 'lucide-react';
+import { Calculator, Crosshair, Ruler, Table as TableIcon } from 'lucide-react';
 import logoMultiform from './assets/logo-multiform.svg';
 import isotipo from './assets/isotipo-multiform.svg';
 import { alternativas, calcularConfiguraciones, validarEntrada } from './lib/costo';
@@ -19,10 +19,12 @@ import PasoArte from './components/PasoArte';
 import PasoMontaje from './components/PasoMontaje';
 import PasoResultados from './components/PasoResultados';
 import TablaMangas from './components/TablaMangas';
+import MenuInicio, { type OpcionInicio } from './components/MenuInicio';
 import type { Unidad } from './lib/unidades';
 
 // El dieline lleva las plantillas del cajetín (~1.3 MB): se carga solo al abrirlo.
 const PantallaDieline = lazy(() => import('./components/dieline/PantallaDieline'));
+const PantallaMarquillas = lazy(() => import('./components/marquillas/PantallaMarquillas'));
 
 const DATOS_VACIOS: DatosFunda = {
   tipo: 'funda',
@@ -42,8 +44,10 @@ export default function App() {
   const [estado, dispatch] = useReducer(medidorReducer, estadoInicial);
   const [showTableModal, setShowTableModal] = useState(false);
   // Unidad en que se escriben las medidas en ①; se recuerda en este navegador.
-  const [pantalla, setPantalla] = useState<'calculadora' | 'dieline'>('calculadora');
+  // Al abrir la app se ve el menú de inicio.
+  const [pantalla, setPantalla] = useState<'inicio' | 'calculadora' | 'dieline' | 'marquillas'>('inicio');
   const [dielineMontado, setDielineMontado] = useState(false);
+  const [marquillasMontado, setMarquillasMontado] = useState(false);
   const [unidad, setUnidadEstado] = useState<Unidad>(() => {
     try {
       return localStorage.getItem('flexocalc.unidad') === 'mm' ? 'mm' : 'pulg';
@@ -170,6 +174,7 @@ export default function App() {
   const nav: { atras?: AccionNav; atajo?: AccionNav; principal?: AccionNav } =
     paso === 'funda'
       ? {
+          atras: { label: 'Inicio', onClick: () => setPantalla('inicio') },
           principal: { label: 'Siguiente: Arte', onClick: () => setPaso('arte'), disabled: !!errorFunda, pista: errorFunda ?? undefined },
           atajo: medicion ? { label: 'Ver resultados', onClick: () => setPaso('resultados'), disabled: !!errorFunda } : irResultados,
         }
@@ -202,20 +207,34 @@ export default function App() {
             };
 
   const enDieline = pantalla === 'dieline';
+  const enInicio = pantalla === 'inicio';
+  const elegirInicio = (o: OpcionInicio) => {
+    if (o === 'tabla') return setShowTableModal(true);
+    if (o === 'dieline') setDielineMontado(true);
+    if (o === 'marquillas') setMarquillasMontado(true);
+    setPantalla(o);
+  };
 
   return (
     <div className="min-h-screen bg-neutral-50 text-neutral-900 font-sans p-4 md:p-8 pb-32 md:pb-32">
       <div className="max-w-5xl mx-auto space-y-6">
         <header className="flex flex-wrap items-center gap-4">
           <div className="flex-1 min-w-[16rem] flex items-center gap-4">
-            <img src={logoMultiform} alt="Plásticos Multiform" className="h-11 sm:h-12 w-auto shrink-0" />
+            <button
+              onClick={() => setPantalla('inicio')}
+              aria-label="Inicio"
+              title="Inicio"
+              className={`shrink-0 rounded-xl ${presionable}`}
+            >
+              <img src={logoMultiform} alt="Plásticos Multiform" className="h-11 sm:h-12 w-auto" />
+            </button>
             <div className="h-10 w-px bg-neutral-200" aria-hidden="true" />
             <div>
               <h1 className="text-xl font-bold tracking-tight text-neutral-900 sm:text-2xl leading-tight">FlexoCalc Pro</h1>
               <p className="text-marca-gris text-xs sm:text-sm">Costos y selección de mangas Comexi F2 ML</p>
             </div>
           </div>
-          {!enDieline && (
+          {pantalla === 'calculadora' && (
             <button
               onClick={limpiar}
               className={`text-xs font-bold text-neutral-400 hover:text-red-600 px-3 py-2 rounded-full ${presionable}`}
@@ -224,21 +243,37 @@ export default function App() {
               Nuevo trabajo
             </button>
           )}
-          <button
-            onClick={() => {
-              setDielineMontado(true);
-              setPantalla(enDieline ? 'calculadora' : 'dieline');
-            }}
-            aria-pressed={enDieline}
-            className={`flex items-center gap-2 text-sm font-bold px-4 py-2 rounded-full border ${presionable} ${
-              enDieline
-                ? 'bg-brand-600 border-brand-600 text-white'
-                : 'text-neutral-700 bg-white border-neutral-200 hover:border-neutral-300'
-            }`}
-          >
-            <Ruler className="w-4 h-4" />
-            Dieline
-          </button>
+          {!enInicio && (
+          <>
+          <div role="group" aria-label="Pantallas" className="flex flex-wrap rounded-full border border-neutral-200 bg-white p-1 gap-1">
+            {(
+              [
+                ['calculadora', 'Cálculo de costo de placas', Calculator],
+                ['dieline', 'Dieline', Ruler],
+                ['marquillas', 'Marquillas', Crosshair],
+              ] as const
+            ).map(([id, texto, Icono]) => {
+              const activa = pantalla === id;
+              return (
+                <button
+                  key={id}
+                  onClick={() => {
+                    if (id === 'dieline') setDielineMontado(true);
+                    if (id === 'marquillas') setMarquillasMontado(true);
+                    setPantalla(id);
+                  }}
+                  aria-pressed={activa}
+                  aria-current={activa ? 'page' : undefined}
+                  className={`flex items-center gap-2 text-sm font-bold px-4 py-1.5 rounded-full ${presionable} ${
+                    activa ? 'bg-brand-600 text-white' : 'text-neutral-700 hover:bg-neutral-100'
+                  }`}
+                >
+                  <Icono className="w-4 h-4" />
+                  {texto}
+                </button>
+              );
+            })}
+          </div>
           <button
             onClick={() => setShowTableModal(true)}
             className={`flex items-center gap-2 text-sm font-bold text-neutral-700 bg-white border border-neutral-200 hover:border-neutral-300 px-4 py-2 rounded-full ${presionable}`}
@@ -246,18 +281,30 @@ export default function App() {
             <TableIcon className="w-4 h-4" />
             Tabla de mangas
           </button>
+          </>
+          )}
         </header>
+
+        {enInicio && <MenuInicio onElegir={elegirInicio} />}
 
         {dielineMontado && (
           <div hidden={!enDieline}>
             <Suspense fallback={<p className="text-sm text-neutral-400">Cargando el generador de dielines…</p>}>
-              <PantallaDieline onVolver={() => setPantalla('calculadora')} unidad={unidad} onUnidad={setUnidad} />
+              <PantallaDieline onVolver={() => setPantalla('inicio')} unidad={unidad} onUnidad={setUnidad} />
+            </Suspense>
+          </div>
+        )}
+
+        {marquillasMontado && (
+          <div hidden={pantalla !== 'marquillas'}>
+            <Suspense fallback={<p className="text-sm text-neutral-400">Cargando el plano de marquillas…</p>}>
+              <PantallaMarquillas onVolver={() => setPantalla('inicio')} unidad={unidad} onUnidad={setUnidad} />
             </Suspense>
           </div>
         )}
 
         {/* La calculadora queda montada (oculta) para conservar su estado mientras se usa el dieline. */}
-        <div hidden={enDieline} className="space-y-6">
+        <div hidden={pantalla !== 'calculadora'} className="space-y-6">
           <BarraPasos pasos={pasos} activo={paso} onIr={setPaso} />
 
           {paso === 'funda' && (
@@ -310,7 +357,7 @@ export default function App() {
         </div>
       </div>
 
-      {!enDieline && <BarraNavegacion {...nav} />}
+      {pantalla === 'calculadora' && <BarraNavegacion {...nav} />}
 
       <footer className="mt-10 flex items-center justify-center gap-2 text-[11px] font-bold text-neutral-400">
         <img src={isotipo} alt="" className="w-4 h-4" />

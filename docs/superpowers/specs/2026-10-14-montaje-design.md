@@ -37,3 +37,10 @@ Después de marcar el arte, ver la **plancha final simulada** (unidad repetida e
 - Para cada fila de la tabla, Σ áreas cobradas del montaje × 0.30 × 1.18 = `costoTotal`.
 - `unidadDeArte` en plancha 2×2 → marco de una unidad 19 × 7.75.
 - Navegador: arroz y Snowhite por el paso Montaje; mismos precios que hoy para las mismas zonas.
+
+## 5. Margen que pasa el cilindro (agregado 2026-11-26)
+- El margen de la plancha **se cobra completo aunque pase el tamaño del cilindro** (antes se recortaba a la plancha). Ej.: manga 384 (15") con lámina de 29" → se cobra 17" × 31".
+- Sin medir el arte: `(desarrollo × repeticiones + 2·MARGEN_PLANCHA) × (largo × bandas + 2·MARGEN_PLANCHA)`, con `MARGEN_PLANCHA = 1"` por lado, en los dos sentidos.
+- Con el arte medido: el rectángulo + el margen del medidor por lado, con tope en la plancha + el margen (`rectCobradoUnidad`, `rectCobradoPlancha`, `areaPlancha`). Medidas manuales: hasta la plancha + 2 × margen. El montaje dibuja el mismo rectángulo (el visor deja 1.2" alrededor).
+- Resultados muestra "Se cobra 31" × 17"" (sin medición) y la nota "Plancha completa más 1" de margen por lado (aunque pase el cilindro)"; el montaje dice "se cobra con 1" de margen por lado, aunque pase el cilindro".
+- Valores de referencia que cambian: Snowhite modo plancha 702.34 → 770.30; Snowhite + ajuste del negro 675.43 → 726.41; Bananas 504/2 por color 413.4 → 442.02; Snowhite con Negro en la esquina 574.90 → 628.70.

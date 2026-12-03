@@ -6,7 +6,7 @@ import React, { useMemo } from 'react';
 import { AlertCircle, CheckCircle2, Table as TableIcon } from 'lucide-react';
 import { alternativas, calcularConfiguraciones, validarEntrada } from '../lib/costo';
 import { largoEnPlancha } from '../lib/funda';
-import type { MedicionArte } from '../lib/medicion';
+import { MARGEN_PLANCHA, type MedicionArte } from '../lib/medicion';
 import type { DatosFunda } from './PasoFunda';
 
 interface Props {
@@ -48,7 +48,7 @@ export default function PasoResultados({ datos, medicion, onIrFunda }: Props) {
             : `Rollo: marquillas ${datos.medidaManga || '—'}" × ancho ${datos.largo || '—'}"`}{' '}
           · {datos.bandas || '—'} banda(s) ·{' '}
           {datos.colores || '—'} colores ·{' '}
-          {medicion ? `zona medida (margen ${medicion.margenIn}")` : 'área completa (sin medición)'}
+          {medicion ? `zona medida (margen ${medicion.margenIn}")` : `área completa + margen ${MARGEN_PLANCHA}" por lado`}
         </span>
         <button onClick={onIrFunda} className="ml-auto text-xs font-bold text-brand-600 hover:underline">
           Editar tamaño en Funda
@@ -104,6 +104,12 @@ export default function PasoResultados({ datos, medicion, onIrFunda }: Props) {
                     etiqueta="Plancha"
                     valor={`${+(bestOption.bands * largoPlancha).toFixed(2)}" × ${+(bestOption.reps * bestOption.exactDev).toFixed(2)}"`}
                   />
+                  {!medicion && (
+                    <Dato
+                      etiqueta="Se cobra"
+                      valor={`${+(bestOption.bands * largoPlancha + 2 * MARGEN_PLANCHA).toFixed(2)}" × ${+(bestOption.reps * bestOption.exactDev + 2 * MARGEN_PLANCHA).toFixed(2)}"`}
+                    />
+                  )}
                   <Dato etiqueta="Unidades por vuelta" valor={String(bestOption.bands * bestOption.reps)} />
                 </div>
               </div>
@@ -182,7 +188,9 @@ export default function PasoResultados({ datos, medicion, onIrFunda }: Props) {
                 </div>
                 <p className="text-xs text-neutral-400 text-center italic">
                   * Precios calculados con Coste Base: 0.3, IVA: 18% y configuraciones optimizadas para 50".
-                  {medicion && ` Área de impresión medida en el arte, margen ${medicion.margenIn}" por lado.`}
+                  {medicion
+                    ? ` Área de impresión medida en el arte, margen ${medicion.margenIn}" por lado.`
+                    : ` Plancha completa más ${MARGEN_PLANCHA}" de margen por lado (aunque pase el cilindro).`}
                   {' Azul = por encima · Rojo = por debajo del valor ingresado.'}
                 </p>
               </section>

@@ -3,7 +3,7 @@
  * y el rectángulo que se cobra por tinta. Puro (sin React).
  * Ejes en pulgadas: x = a lo largo de la plancha, y = alrededor del cilindro.
  */
-import { rectCobradoPlancha, rectCobradoUnidad, type MedicionArte, type RectIn } from './medicion';
+import { rectCobradoPlancha, rectCobradoUnidad, type MedicionArte, type RectIn, MARGEN_PLANCHA } from './medicion';
 
 export interface EntradaMontaje {
   /** Largo de una unidad en la plancha (lámina). */
@@ -91,8 +91,16 @@ export function montaje(e: EntradaMontaje): Montaje {
     return { tinta, rect, area: area(rect) };
   };
 
-  const completo: RectIn = { x0: 0, x1: plancha.ancho, y0: 0, y1: plancha.alto };
-  const general = e.medicion ? cobrar('General', e.medicion.general) : { tinta: 'General', rect: completo, area: area(completo) };
+  // Sin medición: la plancha completa más el margen por lado (aunque pase el cilindro).
+  const completo: RectIn = {
+    x0: -MARGEN_PLANCHA,
+    x1: plancha.ancho + MARGEN_PLANCHA,
+    y0: -MARGEN_PLANCHA,
+    y1: plancha.alto + MARGEN_PLANCHA,
+  };
+  const general = e.medicion
+    ? cobrar('General', e.medicion.general)
+    : { tinta: 'General', rect: completo, area: area(completo) };
   const tintas = e.medicion
     ? [
         ...e.medicion.ajustes.map((a) => cobrar(a.tinta, a.rect)),
@@ -101,11 +109,12 @@ export function montaje(e: EntradaMontaje): Montaje {
           return { tinta: z.tinta, rect, area: area(rect), indice: z.indice };
         }),
         ...(e.medicion.manuales ?? []).map((mm) => {
-          // Sin posición propia: se dibuja desde la esquina del rectángulo general, dentro de la plancha.
-          const ancho = Math.min(Math.max(0, mm.ancho), plancha.ancho);
-          const alto = Math.min(Math.max(0, mm.alto), plancha.alto);
-          const x0 = Math.min(general.rect.x0, plancha.ancho - ancho);
-          const y0 = Math.min(general.rect.y0, plancha.alto - alto);
+          // Sin posición propia: se dibuja desde la esquina del rectángulo general, dentro de la plancha + margen.
+          const m = e.medicion!.margenIn;
+          const ancho = Math.min(Math.max(0, mm.ancho), plancha.ancho + 2 * m);
+          const alto = Math.min(Math.max(0, mm.alto), plancha.alto + 2 * m);
+          const x0 = Math.min(general.rect.x0, plancha.ancho + m - ancho);
+          const y0 = Math.min(general.rect.y0, plancha.alto + m - alto);
           const rect = { x0, x1: x0 + ancho, y0, y1: y0 + alto };
           return { tinta: mm.tinta, rect, area: area(rect), indice: mm.indice, manual: true };
         }),

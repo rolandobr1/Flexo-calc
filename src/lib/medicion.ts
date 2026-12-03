@@ -102,7 +102,13 @@ export function redondearOctavo(v: number): number {
   return Math.round(v * 8) / 8;
 }
 
-/** Área del rectángulo [a0,a1]×[b0,b1] con margen, recortado por lado a [0,ancho]×[0,alto]. */
+/**
+ * Margen de la plancha por lado (pulgadas) cuando no se mide el arte. El margen se cobra completo aunque
+ * la plancha pase el tamaño del cilindro (ej. manga 384: 15" + 2" = 17").
+ */
+export const MARGEN_PLANCHA = 1;
+
+/** Área del rectángulo [a0,a1]×[b0,b1] con margen, hasta la plancha más el margen por lado. */
 function areaConMargen(
   a0: number,
   a1: number,
@@ -112,37 +118,37 @@ function areaConMargen(
   alto: number,
   margen: number,
 ): number {
-  const x0 = clamp(a0 - margen, 0, ancho);
-  const x1 = clamp(a1 + margen, 0, ancho);
-  const y0 = clamp(b0 - margen, 0, alto);
-  const y1 = clamp(b1 + margen, 0, alto);
+  const x0 = clamp(a0 - margen, -margen, ancho + margen);
+  const x1 = clamp(a1 + margen, -margen, ancho + margen);
+  const y0 = clamp(b0 - margen, -margen, alto + margen);
+  const y1 = clamp(b1 + margen, -margen, alto + margen);
   return Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
 }
 
 /**
  * Spec §6.2: rectángulo que se cobra en la plancha, replicando la unidad en
- * bandas × repeticiones, con margen y recortado por lado a la plancha.
+ * bandas × repeticiones, con el margen completo aunque pase el cilindro (hasta la plancha + el margen).
  */
 export function rectCobradoUnidad(rect: RectIn, fila: FilaPlancha, margenIn: number): RectIn {
   const px = fila.bandas * fila.largo;
   const py = fila.reps * fila.dev;
   const X1 = (fila.bandas - 1) * fila.largo + rect.x1;
   const Y1 = (fila.reps - 1) * fila.dev + rect.y1;
-  const x0 = clamp(rect.x0 - margenIn, 0, px);
-  const x1 = clamp(X1 + margenIn, 0, px);
-  const y0 = clamp(rect.y0 - margenIn, 0, py);
-  const y1 = clamp(Y1 + margenIn, 0, py);
+  const x0 = clamp(rect.x0 - margenIn, -margenIn, px + margenIn);
+  const x1 = clamp(X1 + margenIn, -margenIn, px + margenIn);
+  const y0 = clamp(rect.y0 - margenIn, -margenIn, py + margenIn);
+  const y1 = clamp(Y1 + margenIn, -margenIn, py + margenIn);
   return { x0, x1: Math.max(x0, x1), y0, y1: Math.max(y0, y1) };
 }
 
-/** Zona dibujada sobre la plancha completa: + margen, recortada a la plancha. */
+/** Zona dibujada sobre la plancha completa: + margen completo (hasta la plancha + el margen). */
 export function rectCobradoPlancha(rect: RectIn, fila: FilaPlancha, margenIn: number): RectIn {
   const px = fila.bandas * fila.largo;
   const py = fila.reps * fila.dev;
-  const x0 = clamp(rect.x0 - margenIn, 0, px);
-  const x1 = clamp(rect.x1 + margenIn, 0, px);
-  const y0 = clamp(rect.y0 - margenIn, 0, py);
-  const y1 = clamp(rect.y1 + margenIn, 0, py);
+  const x0 = clamp(rect.x0 - margenIn, -margenIn, px + margenIn);
+  const x1 = clamp(rect.x1 + margenIn, -margenIn, px + margenIn);
+  const y0 = clamp(rect.y0 - margenIn, -margenIn, py + margenIn);
+  const y1 = clamp(rect.y1 + margenIn, -margenIn, py + margenIn);
   return { x0, x1: Math.max(x0, x1), y0, y1: Math.max(y0, y1) };
 }
 
@@ -185,15 +191,15 @@ export function areasPorColor(m: MedicionArte, colores: number, fila: FilaPlanch
       return (r.x1 - r.x0) * (r.y1 - r.y0);
     }),
   ];
-  for (const mm of m.manuales ?? []) propias.push(areaManual(mm, fila));
+  for (const mm of m.manuales ?? []) propias.push(areaManual(mm, fila, m.margenIn));
   const general = area(m.general);
   return Array.from({ length: colores }, (_, i) => propias[i] ?? general);
 }
 
-/** Área de una medida manual, recortada a la plancha de la fila. */
-export function areaManual(mm: Pick<MedidaManual, 'ancho' | 'alto'>, fila: FilaPlancha): number {
-  const px = fila.bandas * fila.largo;
-  const py = fila.reps * fila.dev;
+/** Área de una medida manual (margen incluido), hasta la plancha de la fila más el margen por lado. */
+export function areaManual(mm: Pick<MedidaManual, 'ancho' | 'alto'>, fila: FilaPlancha, margenIn = 0): number {
+  const px = fila.bandas * fila.largo + 2 * margenIn;
+  const py = fila.reps * fila.dev + 2 * margenIn;
   return clamp(mm.ancho, 0, px) * clamp(mm.alto, 0, py);
 }
 

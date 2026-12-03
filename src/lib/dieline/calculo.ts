@@ -7,7 +7,8 @@ export type AlineacionMarquilla = 'superior' | 'centro' | 'inferior';
 export interface Marquilla {
   ancho: number;
   alto: number;
-  cantidad: 1 | 2;
+  /** 0 = el plano va sin marquilla. */
+  cantidad: 0 | 1 | 2;
   lado: 'izq' | 'der';
   /** X: distancia desde su borde (izquierdo o derecho) hasta la marquilla. */
   x: number;
@@ -32,6 +33,11 @@ export interface EntradaDieline {
   marquilla: Marquilla;
   /** Ancho de rollo que ya trae definido el cliente: los laterales salen de él y `lateral` no cuenta. */
   anchoFijo?: number;
+  /**
+   * Botellas y galones: radio de la tapa. La cara de arriba termina donde termina la botella (en la tapa),
+   * así que mide 2 × (radio − radio de la tapa) menos que con latas. Sin dato: lata.
+   */
+  radioTapa?: number;
 }
 
 export type NombreCara = 'mediaTapa' | 'costado' | 'fondo';
@@ -55,6 +61,8 @@ export interface Geometria {
   paqueteAncho: number;
   lateral: number;
   paqueteLargo: number;
+  /** Botellas y galones: lo que la cara de arriba se acorta por cada lado (0 en latas). */
+  entraTapa: number;
   repeticion: number;
   mediaTapa: number;
   /** 5 caras, de arriba hacia abajo. */
@@ -73,7 +81,10 @@ export type CodigoAviso =
   | 'sin-manga'
   | 'rep-cliente'
   | 'solapado-cliente'
-  | 'una-fila';
+  | 'una-fila'
+  | 'marquilla-franja'
+  | 'area-no-cabe'
+  | 'solicitud-rollo';
 
 export interface Aviso {
   codigo: CodigoAviso;
@@ -81,15 +92,35 @@ export interface Aviso {
   mensaje: string;
 }
 
-const AVISOS: Record<Exclude<CodigoAviso, 'sin-manga' | 'rep-cliente' | 'solapado-cliente' | 'una-fila'>, Aviso> = {
-  'ancho-chico': { codigo: 'ancho-chico', bloquea: true, mensaje: 'El ancho de rollo del cliente es menor que el paquete.' },
+const AVISOS: Record<
+  Exclude<
+    CodigoAviso,
+    | 'sin-manga'
+    | 'rep-cliente'
+    | 'solapado-cliente'
+    | 'una-fila'
+    | 'marquilla-franja'
+    | 'area-no-cabe'
+    | 'solicitud-rollo'
+  >,
+  Aviso
+> = {
+  'ancho-chico': {
+    codigo: 'ancho-chico',
+    bloquea: true,
+    mensaje: 'El ancho de rollo del cliente es menor que el paquete.',
+  },
   'dato-invalido': { codigo: 'dato-invalido', bloquea: true, mensaje: 'Faltan medidas o hay valores en cero.' },
   'media-tapa-chica': {
     codigo: 'media-tapa-chica',
     bloquea: true,
     mensaje: 'El solapado sin tinta ocupa toda la media tapa: elige una manga más grande.',
   },
-  'marquilla-fuera': { codigo: 'marquilla-fuera', bloquea: true, mensaje: 'La marquilla queda fuera del rollo o de la repetición.' },
+  'marquilla-fuera': {
+    codigo: 'marquilla-fuera',
+    bloquea: true,
+    mensaje: 'La marquilla queda fuera del rollo o de la repetición.',
+  },
 };
 
 const PASO_NESTED = Math.sqrt(3) / 2;
@@ -107,8 +138,21 @@ export function fondoPaquete(diametro: number, filas: number, columnas: number, 
 }
 
 /** Largo que necesita el paquete: 2 costados + fondo + tapa. */
-export function paqueteLargo(alto: number, diametro: number, filas: number, columnas = 1, acomodo: Acomodo = 'normal'): number {
-  return 2 * alto + 2 * fondoPaquete(diametro, filas, columnas, acomodo);
+export function paqueteLargo(
+  alto: number,
+  diametro: number,
+  filas: number,
+  columnas = 1,
+  acomodo: Acomodo = 'normal',
+  /** Botellas: lo que entra la tapa en la cara de arriba por cada lado (radio − radio de la tapa). */
+  entraTapa = 0,
+): number {
+  return 2 * alto + 2 * fondoPaquete(diametro, filas, columnas, acomodo) - 2 * entraTapa;
+}
+
+/** Botellas y galones: cuánto entra la tapa en la cara de arriba por cada lado; 0 en latas. */
+export function entraTapa(diametro: number, radioTapa?: number): number {
+  return radioTapa !== undefined && radioTapa > 0 ? Math.max(0, diametro / 2 - radioTapa) : 0;
 }
 
 const positivo = (v: number) => Number.isFinite(v) && v > 0;
@@ -128,16 +172,18 @@ export function calcularDieline(e: EntradaDieline): { geo: Geometria | null; avi
   if (e.anchoFijo !== undefined && e.anchoFijo < paqueteAncho) return { geo: null, avisos: [AVISOS['ancho-chico']] };
   const lateral = e.anchoFijo !== undefined ? (e.anchoFijo - paqueteAncho) / 2 : e.lateral;
   const ancho = paqueteAncho + 2 * lateral;
-  const fondo = fondoPaquete(e.diametro, e.filas, e.columnas, e.acomodo);
+  const entra = entraTapa(e.diametro, e.radioTapa);
+  const fondo = fondoPaquete(e.diametro, e.filas, e.columnas, e.acomodo) - 2 * entra;
   const mediaTapa = (e.repeticion - 2 * e.alto - fondo) / 2;
 
   const avisos: Aviso[] = [];
   if (mediaTapa <= e.solapado) avisos.push(AVISOS['media-tapa-chica']);
   const fuera =
-    m.x < 0 ||
-    m.x + m.ancho > ancho ||
-    (m.alineacion === 'centro' ? m.alto > e.repeticion : m.altura + m.alto > e.repeticion) ||
-    (m.cantidad === 2 && 2 * (m.x + m.ancho) > ancho);
+    m.cantidad > 0 &&
+    (m.x < 0 ||
+      m.x + m.ancho > ancho ||
+      (m.alineacion === 'centro' ? m.alto > e.repeticion : m.altura + m.alto > e.repeticion) ||
+      (m.cantidad === 2 && 2 * (m.x + m.ancho) > ancho));
   if (fuera) avisos.push(AVISOS['marquilla-fuera']);
   if (avisos.some((a) => a.bloquea)) return { geo: null, avisos };
 
@@ -157,7 +203,7 @@ export function calcularDieline(e: EntradaDieline): { geo: Geometria | null; avi
 
   const izq = m.x;
   const der = ancho - m.ancho - m.x;
-  const xs = m.cantidad === 2 ? [izq, der] : [m.lado === 'izq' ? izq : der];
+  const xs = m.cantidad === 0 ? [] : m.cantidad === 2 ? [izq, der] : [m.lado === 'izq' ? izq : der];
   const yMarquilla =
     m.alineacion === 'centro'
       ? (e.repeticion - m.alto) / 2
@@ -172,7 +218,8 @@ export function calcularDieline(e: EntradaDieline): { geo: Geometria | null; avi
       ancho,
       paqueteAncho,
       lateral,
-      paqueteLargo: paqueteLargo(e.alto, e.diametro, e.filas, e.columnas, e.acomodo),
+      paqueteLargo: paqueteLargo(e.alto, e.diametro, e.filas, e.columnas, e.acomodo, entra),
+      entraTapa: entra,
       repeticion: e.repeticion,
       mediaTapa,
       caras,
@@ -182,4 +229,13 @@ export function calcularDieline(e: EntradaDieline): { geo: Geometria | null; avi
     },
     avisos,
   };
+}
+
+/** Franja sin tinta en cada borde del rollo (dentro del lateral), en pulgadas. */
+export const FRANJA_LATERAL = 0.25;
+
+/** ¿Alguna marquilla cae, aunque sea en parte, en la franja sin tinta de un borde? */
+export function marquillaEnFranjaLateral(geo: Geometria): boolean {
+  const EPS = 1e-9;
+  return geo.marquillas.some((m) => m.x < FRANJA_LATERAL - EPS || m.x + m.ancho > geo.ancho - FRANJA_LATERAL + EPS);
 }

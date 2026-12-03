@@ -3,11 +3,11 @@
  * vista previa de la hoja a la derecha y descarga en PDF o SVG.
  */
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Info } from 'lucide-react';
+import { AlertTriangle, Info, Printer } from 'lucide-react';
 import BarraNavegacion, { presionable } from '../BarraNavegacion';
 import BarraPasos, { type InfoPaso } from '../BarraPasos';
 import VisorPlano from './VisorPlano';
-import { Campo, Segmentado, useTextoEnUnidad } from '../Campos';
+import { Campo, Segmentado } from '../Campos';
 import type { Unidad } from '../../lib/unidades';
 import {
   ENVASES,
@@ -21,142 +21,71 @@ import {
 import {
   calcularDieline,
   paqueteLargo,
+  entraTapa,
   type Acomodo,
-  type AlineacionMarquilla,
   type Aviso,
   type Marquilla,
+  FRANJA_LATERAL,
+  marquillaEnFranjaLateral,
 } from '../../lib/dieline/calculo';
-import { mangasPorCercania, opcionesManga, type OpcionManga } from '../../lib/dieline/manga';
-import { svgPlano, svgHoja } from '../../lib/dieline/svg';
+import {
+  mangasConDesarrollo,
+  mangasPorCercania,
+  opcionesManga,
+  siguienteDesarrollo,
+  type OpcionManga,
+} from '../../lib/dieline/manga';
+import { claseDe, radioTapa } from '../../lib/dieline/siluetas';
+import { cuadriculaPorDefecto, svgPlano, svgHoja, type Cuadricula } from '../../lib/dieline/svg';
+import {
+  areasPropuestas,
+  rectsAreas,
+  type MedidasAreas,
+  type RectArea,
+  type TipoEnvase,
+} from '../../lib/dieline/areas';
 import { svgCajetin, type CampoCajetin, type DatosCajetin } from '../../lib/dieline/cajetin';
 import { pulgCorta, type Idioma } from '../../lib/dieline/textos';
-import { descargarPdf, descargarSvg, nombreArchivo } from '../../lib/dieline/exportar';
+import { descargarPdf, imprimirPdf, nombreArchivo } from '../../lib/dieline/exportar';
+import { compararRollo, datosDeSolicitud, leerSolicitud, type Solicitud } from '../../lib/dieline/solicitud';
+import { textosDeSolicitud } from '../../services/leerSolicitudPdf';
+import {
+  CLAVE_REALIZADO,
+  CargarSolicitud,
+  Dato,
+  EditorCuadricula,
+  EditorMarquilla,
+  FormCajetin,
+  MARQUILLA_INICIAL,
+  MM,
+  Medida,
+  NOMBRE_CAMPO,
+  Seccion,
+  guardar,
+  hoy,
+  leer,
+  num,
+  type FormCuadricula,
+  type FormMarquilla,
+} from './comunes';
 
 const CLAVE_IDIOMA = 'flexocalc.dieline.idioma';
-const CLAVE_REALIZADO = 'flexocalc.dieline.realizadoPor';
 
-function leer(clave: string): string | null {
-  try {
-    return localStorage.getItem(clave);
-  } catch {
-    return null;
-  }
-}
-function guardar(clave: string, valor: string) {
-  try {
-    localStorage.setItem(clave, valor);
-  } catch {
-    /* sin almacenamiento: solo no se recuerda */
-  }
-}
-
-function hoy(): string {
-  const d = new Date();
-  const dos = (v: number) => String(v).padStart(2, '0');
-  return `${dos(d.getDate())}-${dos(d.getMonth() + 1)}-${d.getFullYear()}`;
-}
-
-const num = (t: string) => parseFloat(t.replace(',', '.'));
 const claveManga = (o: OpcionManga) => `${o.manga}-${o.reps}`;
 const LATAS = [6, 12, 24] as const;
-const MM = 25.4;
+const NOMBRE_TIPO: Record<TipoEnvase, { el: string; del: string; plural: string }> = {
+  lata: { el: 'la lata', del: 'De la lata', plural: 'latas' },
+  botella: { el: 'la botella', del: 'De la botella', plural: 'botellas' },
+  galon: { el: 'el galón', del: 'Del galón', plural: 'galones' },
+};
 
-/** Campo de medida que se escribe en la unidad elegida y se guarda en pulgadas. */
-function Medida({
-  id,
-  etiqueta,
-  ayuda,
-  pulg,
-  onPulg,
-  unidad,
-  disabled = false,
-}: {
-  id: string;
-  etiqueta: string;
-  ayuda: string;
-  pulg: string;
-  onPulg: (v: string) => void;
-  unidad: Unidad;
-  disabled?: boolean;
-}) {
-  const [txt, cambiar] = useTextoEnUnidad(pulg, unidad, onPulg);
-  return (
-    <Campo
-      id={id}
-      etiqueta={etiqueta}
-      ayuda={ayuda}
-      unidad={unidad}
-      value={txt}
-      onChange={cambiar}
-      min="0"
-      step="any"
-      disabled={disabled}
-      compacto
-    />
-  );
-}
-
-function Texto({
-  id,
-  etiqueta,
-  value,
-  onChange,
-  placeholder,
-  ancho = '',
-}: {
-  id: string;
-  etiqueta: string;
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  ancho?: string;
-}) {
-  return (
-    <div className={ancho}>
-      <label htmlFor={id} className="block text-xs font-bold text-neutral-600 mb-1">
-        {etiqueta}
-      </label>
-      <input
-        id={id}
-        value={value}
-        placeholder={placeholder}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full h-10 px-3 text-sm rounded-xl border border-neutral-200 bg-neutral-50 outline-none transition-[border-color,box-shadow] duration-150 ease-out focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
-      />
-    </div>
-  );
-}
-
-type IdPestana = 'envase' | 'manga' | 'marquillas' | 'cajetin' | 'revisar';
+type IdPestana = 'envase' | 'manga' | 'cajetin' | 'revisar';
 const PESTANAS: { id: IdPestana; titulo: string }[] = [
   { id: 'envase', titulo: 'Envase' },
-  { id: 'manga', titulo: 'Manga' },
-  { id: 'marquillas', titulo: 'Marquillas' },
+  // Manga, marquillas y áreas críticas en una sola pestaña.
+  { id: 'manga', titulo: 'Manga y marquillas' },
   { id: 'cajetin', titulo: 'Cajetín' },
   { id: 'revisar', titulo: 'Revisar' },
-];
-
-function Seccion({ titulo, children }: { titulo: string; children: React.ReactNode }) {
-  return (
-    <section className="bg-white rounded-3xl border border-neutral-200 p-5 space-y-4">
-      <h3 className="text-sm font-bold text-neutral-900">{titulo}</h3>
-      {children}
-    </section>
-  );
-}
-
-const CAMPOS_TEXTO: [CampoCajetin, string, string?][] = [
-  ['cliente', 'Cliente'],
-  ['empaque', 'Empaque (diseño)'],
-  ['codigo', 'Código del producto'],
-  ['material', 'Material a imprimir', 'p. ej. TERMO'],
-  ['sustrato', 'Sustrato', 'p. ej. TRANSP'],
-  ['calibre', 'Calibre'],
-  ['lineatura', 'Lineatura'],
-  ['fecha', 'Fecha'],
-  ['revNo', 'Rev. No.', 'p. ej. 01'],
-  ['revDesc', 'Descripción de la revisión'],
-  ['realizadoPor', 'Realizado por'],
 ];
 
 export default function PantallaDieline({
@@ -190,20 +119,36 @@ export default function PantallaDieline({
   const [repFija, setRepFija] = useState({ activo: false, valor: '' });
   const [solapado, setSolapado] = useState('2');
   const [acomodo, setAcomodo] = useState<Acomodo>('normal');
-  const [mq, setMq] = useState({
-    ancho: '0.25',
-    alto: '0.5',
-    x: '0',
-    alineacion: 'superior' as AlineacionMarquilla,
-    altura: '0',
-    cantidad: 1 as 1 | 2,
-    lado: 'izq' as 'izq' | 'der',
-  });
+  const [tipoEnvase, setTipoEnvase] = useState<TipoEnvase | ''>('');
+  /** Dibujo del envase: se fija al elegirlo del catálogo y se conserva al editar diámetro o alto. */
+  const [forma, setForma] = useState<IdEnvase | null>(null);
+  // Áreas críticas de impresión: se proponen solas; lo que se escriba a mano las reemplaza.
+  const [areasVisibles, setAreasVisibles] = useState(true);
+  const [areasMan, setAreasMan] = useState<Partial<Record<keyof MedidasAreas, string>>>({});
+  const [mq, setMq] = useState<FormMarquilla>(MARQUILLA_INICIAL);
   const [mangaElegida, setMangaElegida] = useState<string | null>(null);
+  /** Cuadrícula de prueba; los campos vacíos usan los valores por defecto (cuadriculaPorDefecto). */
+  const [cuadricula, setCuadricula] = useState<FormCuadricula>({
+    activa: false,
+    paso: '',
+    lados: '',
+    arriba: '',
+    abajo: '',
+  });
   const [cajetin, setCajetin] = useState<DatosCajetin>(() => ({
     fecha: hoy(),
     realizadoPor: leer(CLAVE_REALIZADO) ?? '',
   }));
+  const [solicitud, setSolicitud] = useState<{
+    archivo: string;
+    datos: Solicitud;
+    llenados: CampoCajetin[];
+    reemplazados: { campo: CampoCajetin; antes: string }[];
+  } | null>(null);
+  /** Campos llenados desde la solicitud que el usuario todavía no editó. */
+  const [deSolicitud, setDeSolicitud] = useState<Set<CampoCajetin>>(new Set());
+  const [leyendoSolicitud, setLeyendoSolicitud] = useState(false);
+  const [errorSolicitud, setErrorSolicitud] = useState<string | null>(null);
   const [generando, setGenerando] = useState(false);
   const [errorPdf, setErrorPdf] = useState<string | null>(null);
 
@@ -219,10 +164,23 @@ export default function PantallaDieline({
   };
   const elegirEnvase = (id: IdEnvase | '') => {
     setEnvase(id);
+    setForma(id && id !== 'personalizado' ? id : null);
     const e = ENVASES.find((x) => x.id === id);
     if (e) {
       setDiametroEstado(String(e.diametro));
       setAltoEstado(String(e.alto));
+      setTipoEnvase(e.tipo);
+    }
+  };
+  /** El tipo va primero: habilita el selector y deja solo los envases de ese tipo. */
+  const elegirTipo = (t: TipoEnvase) => {
+    setTipoEnvase(t);
+    const actual = ENVASES.find((x) => x.id === envase);
+    if (actual && actual.tipo !== t) {
+      setEnvase('');
+      setForma(null);
+      setDiametroEstado('');
+      setAltoEstado('');
     }
   };
   /** Paquete de cualquier cantidad: columnas × filas propuestas, lateral y acomodo según la cantidad. */
@@ -233,6 +191,7 @@ export default function PantallaDieline({
     setLateral(String(lateralPorDefecto(n)));
     setAcomodo(acomodoPorDefecto(n));
     setMangaElegida(null);
+    setAreasMan({}); // con otro paquete se vuelven a proponer
   };
   const elegirLatas = (n: (typeof LATAS)[number]) => {
     setOtro(false);
@@ -249,9 +208,49 @@ export default function PantallaDieline({
   };
   const cambiarCajetin = (c: CampoCajetin, v: string) => {
     setCajetin((d) => ({ ...d, [c]: v }));
+    setDeSolicitud((m) => {
+      if (!m.has(c)) return m;
+      const n = new Set(m);
+      n.delete(c);
+      return n;
+    });
     if (c === 'realizadoPor') guardar(CLAVE_REALIZADO, v);
   };
 
+  const cargarSolicitud = async (file: File) => {
+    setErrorSolicitud(null);
+    setLeyendoSolicitud(true);
+    try {
+      const datos = leerSolicitud(await textosDeSolicitud(file));
+      if (!datos.razonSocial && !datos.noParte && !datos.noSolicitud) {
+        throw new Error('No parece una Solicitud de Producto: no se encontraron sus datos.');
+      }
+      const nuevos = datosDeSolicitud(datos);
+      const llenados = Object.keys(nuevos) as CampoCajetin[];
+      const reemplazados = llenados
+        .filter((c) => (cajetin[c] ?? '').trim() && cajetin[c]!.trim() !== nuevos[c])
+        .map((c) => ({ campo: c, antes: cajetin[c]! }));
+      setCajetin((d) => ({ ...d, ...nuevos }));
+      setDeSolicitud(new Set(llenados));
+      setSolicitud({ archivo: file.name, datos, llenados, reemplazados });
+    } catch (e) {
+      setErrorSolicitud(e instanceof Error ? e.message : 'No se pudo leer la solicitud.');
+    } finally {
+      setLeyendoSolicitud(false);
+    }
+  };
+  const usarMedidasDeSolicitud = () => {
+    const s = solicitud?.datos;
+    if (!s) return;
+    if (s.anchoRollo !== null) setAnchoFijo({ activo: true, valor: String(s.anchoRollo) });
+    if (s.distMarquillas !== null) {
+      setRepFija({ activo: true, valor: String(s.distMarquillas) });
+      setMangaElegida(null);
+    }
+  };
+
+  /** Galón cuadrado: el "diámetro" es el lado de la base. */
+  const cuadrado = claseDe(forma ?? (tipoEnvase || null)) === 'galon';
   const latasActuales = LATAS.find(
     (n) => String(PAQUETES[n].columnas) === columnas && String(PAQUETES[n].filas) === filas,
   );
@@ -262,7 +261,9 @@ export default function PantallaDieline({
   const cols = Math.round(num(columnas));
   const fil = Math.round(num(filas));
   const s = num(solapado);
-  const largo = paqueteLargo(a, d, fil, cols, acomodo);
+  // Botellas y galones: la cara de arriba termina en la tapa (radio de la tapa del dibujo del envase).
+  const rTapa = d > 0 && a > 0 ? radioTapa(claseDe(forma ?? (tipoEnvase || null)), d, a) : null;
+  const largo = paqueteLargo(a, d, fil, cols, acomodo, entraTapa(d, rTapa ?? undefined));
   const mangas = useMemo(
     () => (Number.isFinite(largo) && largo > 0 && Number.isFinite(s) ? opcionesManga(largo, s) : null),
     [largo, s],
@@ -309,6 +310,7 @@ export default function PantallaDieline({
     repeticion: conRepCliente ? repCliente : (manga?.desarrollo ?? NaN),
     acomodo,
     marquilla,
+    radioTapa: rTapa ?? undefined,
   });
   // Sin manga la repetición no existe: el "faltan medidas" del cálculo vendría de eso, no del usuario.
   // ① completo: medidas del envase y del paquete escritas y una manga posible.
@@ -317,6 +319,29 @@ export default function PantallaDieline({
   const camposLlenos = d > 0 && a > 0 && cols > 0 && fil > 0 && lateralListo && repListo && s >= 0;
   const envaseCompleto = camposLlenos && !!manga && !avisosCalculo.some((x) => x.codigo === 'ancho-chico');
   // Hasta tener las medidas no se muestran avisos: el formulario está a medio llenar, no mal.
+  // Medidas del rollo que salen del cálculo: se muestran en los campos del cliente y son el punto de partida al marcarlos.
+  const anchoCalculado = geo && !anchoFijo.activo ? String(+geo.ancho.toFixed(4)) : anchoFijo.valor;
+  const repCalculada = !repFija.activo && manga ? String(manga.desarrollo) : repFija.valor;
+  // A qué manga pertenece la distancia entre marquillas que se muestra en el campo.
+  const repMostrada = repFija.activo ? repCliente : (manga?.desarrollo ?? NaN);
+  const mangasDeRep = mangasConDesarrollo(repMostrada);
+  const cercanaDeRep =
+    Number.isFinite(repMostrada) && repMostrada > 0 && !mangasDeRep.length
+      ? (mangasPorCercania(repMostrada, 0, 0)[0] ?? null)
+      : null;
+  const areasProp = geo ? areasPropuestas(geo, d, tipoEnvase || 'lata') : null;
+  const medidasAreas: MedidasAreas | null = areasProp
+    ? (Object.fromEntries(
+        (Object.keys(areasProp) as (keyof MedidasAreas)[]).map((k) => {
+          const v = areasMan[k] !== undefined ? num(areasMan[k]!) : areasProp[k];
+          return [k, Number.isFinite(v) && v > 0 ? v : 0];
+        }),
+      ) as unknown as MedidasAreas)
+    : null;
+  const rectsDeAreas: RectArea[] =
+    geo && medidasAreas && areasVisibles
+      ? rectsAreas(geo, medidasAreas, d).filter((r) => r.ancho > 0 && r.alto > 0)
+      : [];
   const avisos: Aviso[] = !camposLlenos || (mangas && !manga) ? [] : [...avisosCalculo];
   if (!camposLlenos) {
     /* sin avisos todavía */
@@ -349,6 +374,43 @@ export default function PantallaDieline({
       mensaje: `Ninguna manga deja un solapado de ${pulgCorta(2 * s - 1)}–${pulgCorta(2 * s)}: se usa la más cercana (${pulgCorta(manga.solapadoTotal)}).`,
     });
   }
+  if (camposLlenos && geo && marquillaEnFranjaLateral(geo)) {
+    avisos.push({
+      codigo: 'marquilla-franja',
+      bloquea: false,
+      mensaje: `La marquilla cae en la franja sin tinta del borde (${pulgCorta(FRANJA_LATERAL)}): ponla a X ${pulgCorta(FRANJA_LATERAL)} o más.`,
+    });
+  }
+  const areasQueNoCaben = [...new Set(rectsDeAreas.filter((r) => !r.cabe).map((r) => r.nombre))];
+  if (camposLlenos && areasQueNoCaben.length) {
+    avisos.push({
+      codigo: 'area-no-cabe',
+      bloquea: false,
+      mensaje: `No cabe en su cara: ${areasQueNoCaben.join(', ')}.`,
+    });
+  }
+  const cuadriculaDef = geo ? cuadriculaPorDefecto(geo) : null;
+  const valorCuadricula = (k: 'paso' | 'lados' | 'arriba' | 'abajo') =>
+    cuadricula[k] !== '' ? cuadricula[k] : cuadriculaDef ? String(+cuadriculaDef[k].toFixed(4)) : '';
+  const cuadriculaFinal: Cuadricula | null =
+    cuadricula.activa && cuadriculaDef
+      ? {
+          paso: num(valorCuadricula('paso')),
+          lados: num(valorCuadricula('lados')),
+          arriba: num(valorCuadricula('arriba')),
+          abajo: num(valorCuadricula('abajo')),
+        }
+      : null;
+  const difSolicitud = solicitud && geo ? compararRollo(solicitud.datos, geo) : [];
+  if (camposLlenos) {
+    for (const x of difSolicitud) {
+      avisos.push({
+        codigo: 'solicitud-rollo',
+        bloquea: false,
+        mensaje: `La solicitud pide ${x.campo === 'ancho' ? 'ancho de rollo' : 'distancia entre marquillas'} ${pulgCorta(x.solicitud)} y el cálculo da ${pulgCorta(x.calculo)}.`,
+      });
+    }
+  }
   if (camposLlenos && fil === 1 && cols > 1) {
     avisos.push({
       codigo: 'una-fila',
@@ -375,12 +437,26 @@ export default function PantallaDieline({
     cols,
     fil,
     idioma,
+    areas: JSON.stringify(rectsDeAreas),
+    // Sin envase de catálogo se dibuja una lata o una botella genérica según el tipo.
+    forma: forma ?? (tipoEnvase || null),
+    cuadricula: cuadriculaFinal ? JSON.stringify(cuadriculaFinal) : '',
     datosCajetin: JSON.stringify(datosCajetin),
   });
   const hoja = useMemo(() => {
     const e = entradaHoja;
     if (!e.geo) return null;
-    const plano = svgPlano(e.geo, e.d, e.a, e.cols, e.fil, e.idioma);
+    const plano = svgPlano(
+      e.geo,
+      e.d,
+      e.a,
+      e.cols,
+      e.fil,
+      e.idioma,
+      JSON.parse(e.areas) as RectArea[],
+      e.forma,
+      e.cuadricula ? (JSON.parse(e.cuadricula) as Cuadricula) : null,
+    );
     return svgHoja(plano, svgCajetin(JSON.parse(e.datosCajetin) as DatosCajetin, e.idioma));
   }, [entradaHoja]);
 
@@ -391,6 +467,19 @@ export default function PantallaDieline({
     if (!envaseCompleto && pestana !== 'envase') setPestana('envase');
   }, [envaseCompleto, pestana]);
   const nombre = (ext: 'pdf' | 'svg') => nombreArchivo(cajetin.codigo ?? '', cajetin.empaque ?? '', idioma, ext);
+  const [imprimiendo, setImprimiendo] = useState(false);
+  const imprimir = async () => {
+    if (!hoja) return;
+    setImprimiendo(true);
+    setErrorPdf(null);
+    try {
+      await imprimirPdf(hoja.svg, hoja.ancho, hoja.alto);
+    } catch (e) {
+      setErrorPdf(e instanceof Error ? e.message : 'No se pudo preparar la impresión.');
+    } finally {
+      setImprimiendo(false);
+    }
+  };
   const bajarPdf = async () => {
     if (!hoja) return;
     setGenerando(true);
@@ -419,14 +508,11 @@ export default function PantallaDieline({
 
   const columnaVista = (
     <div className="space-y-4 min-w-0 lg:sticky lg:top-4">
-      <div
-        data-testid="dl-vista"
-        className="bg-white rounded-3xl border border-neutral-200 p-3 overflow-hidden [&>svg]:w-full [&>svg]:h-auto [&>svg]:block"
-        aria-label="Vista previa del plano"
-        {...(hoja ? { dangerouslySetInnerHTML: { __html: hoja.svg } } : {})}
-      >
-        {hoja ? undefined : (
-          <div className="aspect-[3/4] grid place-items-center text-sm text-neutral-400 text-center px-6">
+      <div data-testid="dl-vista" aria-label="Vista previa del plano">
+        {hoja ? (
+          <VisorPlano svg={hoja.svg} ancho={hoja.ancho} alto={hoja.alto} compacto />
+        ) : (
+          <div className="bg-white rounded-3xl border border-neutral-200 p-3 aspect-[3/4] grid place-items-center text-sm text-neutral-400 text-center px-6">
             {camposLlenos
               ? (bloqueo?.mensaje ?? 'Completa las medidas para ver el plano.')
               : 'Elige el envase y el paquete para ver el plano'}
@@ -470,7 +556,7 @@ export default function PantallaDieline({
         )}
         {avisos.map((x) => (
           <p
-            key={x.codigo}
+            key={`${x.codigo}:${x.mensaje}`}
             className={`flex items-start gap-2 text-xs font-bold rounded-2xl px-4 py-3 ${
               x.bloquea ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800'
             }`}
@@ -558,7 +644,7 @@ export default function PantallaDieline({
               )}
               {avisos.map((x) => (
                 <p
-                  key={x.codigo}
+                  key={`${x.codigo}:${x.mensaje}`}
                   className={`flex items-start gap-2 text-xs font-bold rounded-2xl px-4 py-3 ${
                     x.bloquea ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800'
                   }`}
@@ -575,59 +661,19 @@ export default function PantallaDieline({
           <div id="dl-form" className="space-y-4 min-w-0">
             {pestana === 'envase' && (
               <>
-                <Seccion titulo="Medidas del rollo del cliente (opcional)">
-                  <div className="grid grid-cols-2 gap-3 items-end">
-                    <div className="space-y-1.5">
-                      <label className="flex items-center gap-2 text-sm font-bold text-neutral-800">
-                        <input
-                          id="dl-ancho-fijo-on"
-                          type="checkbox"
-                          checked={anchoFijo.activo}
-                          onChange={(e) => setAnchoFijo((v) => ({ ...v, activo: e.target.checked }))}
-                          className="w-4 h-4 accent-brand-600"
-                        />
-                        Ancho de rollo
-                      </label>
-                      <Medida
-                        id="dl-ancho-fijo"
-                        etiqueta=""
-                        ayuda="Los laterales salen de este ancho"
-                        pulg={anchoFijo.valor}
-                        onPulg={(v) => setAnchoFijo((x) => ({ ...x, valor: v }))}
-                        unidad={unidad}
-                        disabled={!anchoFijo.activo}
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <label className="flex items-center gap-2 text-sm font-bold text-neutral-800">
-                        <input
-                          id="dl-rep-fija-on"
-                          type="checkbox"
-                          checked={repFija.activo}
-                          onChange={(e) => {
-                            setRepFija((v) => ({ ...v, activo: e.target.checked }));
-                            setMangaElegida(null);
-                          }}
-                          className="w-4 h-4 accent-brand-600"
-                        />
-                        Distancia entre marquillas
-                      </label>
-                      <Medida
-                        id="dl-rep-fija"
-                        etiqueta=""
-                        ayuda="El plano usa esta repetición; la manga se anota la más cercana"
-                        pulg={repFija.valor}
-                        onPulg={(v) => {
-                          setRepFija((x) => ({ ...x, valor: v }));
-                          setMangaElegida(null);
-                        }}
-                        unidad={unidad}
-                        disabled={!repFija.activo}
-                      />
-                    </div>
-                  </div>
-                </Seccion>
                 <Seccion titulo="Envase y paquete">
+                  <div title="Botella y galón: dejan más margen en los costados por el hombro y el cuello (áreas críticas).">
+                    <Segmentado<TipoEnvase>
+                      titulo="Tipo de envase"
+                      opciones={[
+                        ['lata', 'Lata'],
+                        ['botella', 'Botella'],
+                        ['galon', 'Galón'],
+                      ]}
+                      valor={tipoEnvase}
+                      onCambio={elegirTipo}
+                    />
+                  </div>
                   <div className="grid grid-cols-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-3 items-end [&>div:first-child]:col-span-2 sm:[&>div:first-child]:col-span-1">
                     <div>
                       <label htmlFor="dl-envase" className="block text-sm font-bold text-neutral-800 mb-1.5">
@@ -637,14 +683,15 @@ export default function PantallaDieline({
                         id="dl-envase"
                         value={envase}
                         onChange={(e) => elegirEnvase(e.target.value as IdEnvase | '')}
-                        className="w-full h-11 px-3 text-sm rounded-2xl border border-neutral-200 bg-neutral-50 outline-none focus:ring-2 focus:ring-brand-500"
+                        disabled={!tipoEnvase}
+                        className="w-full h-11 px-3 text-sm rounded-2xl border border-neutral-200 bg-neutral-50 outline-none focus:ring-2 focus:ring-brand-500 disabled:opacity-60 disabled:cursor-not-allowed"
                       >
                         <option value="" disabled>
-                          Elige un envase…
+                          {tipoEnvase ? 'Elige un envase…' : 'Elige primero el tipo…'}
                         </option>
-                        {ENVASES.map((e) => (
+                        {ENVASES.filter((e) => e.tipo === tipoEnvase).map((e) => (
                           <option key={e.id} value={e.id}>
-                            {e.nombre}
+                            {e.nombre} · {+e.diametro.toFixed(3)}” × {+e.alto.toFixed(3)}”
                           </option>
                         ))}
                         <option value="personalizado">Personalizado</option>
@@ -652,25 +699,32 @@ export default function PantallaDieline({
                     </div>
                     <Medida
                       id="dl-diametro"
-                      etiqueta="Diámetro"
-                      ayuda="De la lata"
+                      etiqueta={cuadrado ? 'Ancho de la base' : 'Diámetro'}
+                      ayuda={cuadrado ? 'Lado de la base cuadrada' : `${NOMBRE_TIPO[tipoEnvase || 'lata'].del}`}
                       pulg={diametro}
                       onPulg={setDiametro}
                       unidad={unidad}
+                      disabled={!tipoEnvase}
                     />
                     <Medida
                       id="dl-alto"
                       etiqueta="Alto"
-                      ayuda="Alto de costado: la lata acostada"
+                      ayuda={`Alto de costado: ${NOMBRE_TIPO[tipoEnvase || 'lata'].el} acostad${tipoEnvase === 'galon' ? 'o' : 'a'}`}
                       pulg={alto}
                       onPulg={setAlto}
                       unidad={unidad}
+                      disabled={!tipoEnvase}
                     />
                   </div>
                   <div className="grid sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
                     <Segmentado<string>
                       titulo="Paquete"
-                      opciones={[...LATAS.map((n) => [String(n), `${n} latas`] as [string, string]), ['otro', 'Otro']]}
+                      opciones={[
+                        ...LATAS.map(
+                          (n) => [String(n), `${n} ${NOMBRE_TIPO[tipoEnvase || 'lata'].plural}`] as [string, string],
+                        ),
+                        ['otro', 'Otro'],
+                      ]}
                       valor={otro ? 'otro' : latasActuales ? String(latasActuales) : ''}
                       onCambio={(v) =>
                         v === 'otro' ? setOtro(true) : elegirLatas(Number(v) as (typeof LATAS)[number])
@@ -754,6 +808,77 @@ export default function PantallaDieline({
                     </p>
                   )}
                 </Seccion>
+                <Seccion titulo="Medidas del rollo del cliente (opcional)">
+                  <div className="grid grid-cols-2 gap-3 items-start">
+                    <div className="space-y-1.5">
+                      <label className="flex items-center gap-2 text-sm font-bold text-neutral-800">
+                        <input
+                          id="dl-ancho-fijo-on"
+                          type="checkbox"
+                          checked={anchoFijo.activo}
+                          onChange={(e) => {
+                            const activo = e.target.checked;
+                            // Al marcarla parte del ancho calculado, para modificarlo.
+                            setAnchoFijo((v) => ({ activo, valor: activo ? anchoCalculado : v.valor }));
+                          }}
+                          className="w-4 h-4 accent-brand-600"
+                        />
+                        Ancho de rollo
+                      </label>
+                      <Medida
+                        id="dl-ancho-fijo"
+                        etiqueta=""
+                        ayuda="Los laterales salen de este ancho"
+                        pulg={anchoFijo.activo ? anchoFijo.valor : anchoCalculado}
+                        onPulg={(v) => setAnchoFijo((x) => ({ ...x, valor: v }))}
+                        unidad={unidad}
+                        disabled={!anchoFijo.activo}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="flex items-center gap-2 text-sm font-bold text-neutral-800">
+                        <input
+                          id="dl-rep-fija-on"
+                          type="checkbox"
+                          checked={repFija.activo}
+                          onChange={(e) => {
+                            const activo = e.target.checked;
+                            setRepFija((v) => ({ activo, valor: activo ? repCalculada : v.valor }));
+                            setMangaElegida(null);
+                          }}
+                          className="w-4 h-4 accent-brand-600"
+                        />
+                        Distancia entre marquillas
+                      </label>
+                      <Medida
+                        id="dl-rep-fija"
+                        etiqueta=""
+                        ayuda="▲▼ o flechas del teclado: siguiente medida de la tabla de mangas. Escrita a mano: cualquier medida."
+                        pulg={repFija.activo ? repFija.valor : repCalculada}
+                        pasos={(dir) => {
+                          // ▲▼: la siguiente repetición de la tabla de mangas; escribiendo se puede poner cualquiera.
+                          setRepFija({ activo: true, valor: String(siguienteDesarrollo(num(repFija.valor), dir)) });
+                          setMangaElegida(null);
+                        }}
+                        onPulg={(v) => {
+                          setRepFija((x) => ({ ...x, valor: v }));
+                          setMangaElegida(null);
+                        }}
+                        unidad={unidad}
+                        disabled={!repFija.activo}
+                      />
+                      {Number.isFinite(repMostrada) && repMostrada > 0 && (
+                        <p data-testid="dl-rep-manga" className="text-[11px] font-bold tabular-nums text-neutral-600">
+                          {mangasDeRep.length
+                            ? `Manga ${mangasDeRep.map((m) => `${m.manga} · ${m.reps} rep`).join(' o ')}`
+                            : cercanaDeRep
+                              ? `Ninguna manga exacta · la más cercana: ${cercanaDeRep.manga} · ${cercanaDeRep.reps} rep (${pulgCorta(cercanaDeRep.desarrollo)})`
+                              : ''}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </Seccion>
               </>
             )}
             {pestana === 'manga' && (
@@ -801,154 +926,161 @@ export default function PantallaDieline({
                 )}
               </Seccion>
             )}
-            {pestana === 'marquillas' && (
-              <Seccion titulo="Marquillas">
-                <div className="grid grid-cols-2 gap-3">
-                  <Medida
-                    id="dl-mq-ancho"
-                    etiqueta="Ancho"
-                    ayuda="Tamaño"
-                    pulg={mq.ancho}
-                    onPulg={(v) => setMq((m) => ({ ...m, ancho: v }))}
+            {pestana === 'manga' && (
+              <>
+                <Seccion titulo="Marquillas">
+                  <EditorMarquilla pre="dl" mq={mq} setMq={setMq} unidad={unidad} />
+                </Seccion>
+                <Seccion titulo="Cuadrícula de prueba">
+                  <EditorCuadricula
+                    pre="dl"
+                    cuadricula={cuadricula}
+                    setCuadricula={setCuadricula}
+                    valor={valorCuadricula}
                     unidad={unidad}
                   />
-                  <Medida
-                    id="dl-mq-alto"
-                    etiqueta="Alto"
-                    ayuda="Tamaño"
-                    pulg={mq.alto}
-                    onPulg={(v) => setMq((m) => ({ ...m, alto: v }))}
-                    unidad={unidad}
-                  />
-                  <Medida
-                    id="dl-mq-x"
-                    etiqueta="X desde su borde"
-                    ayuda={
-                      mq.cantidad === 2
-                        ? 'Igual en los dos bordes'
-                        : mq.lado === 'izq'
-                          ? 'Desde el borde izquierdo'
-                          : 'Desde el borde derecho'
-                    }
-                    pulg={mq.x}
-                    onPulg={(v) => setMq((m) => ({ ...m, x: v }))}
-                    unidad={unidad}
-                  />
-                  {mq.alineacion !== 'centro' && (
-                    <Medida
-                      id="dl-mq-altura"
-                      etiqueta={mq.alineacion === 'inferior' ? 'Y desde abajo' : 'Y desde arriba'}
-                      ayuda={
-                        mq.alineacion === 'inferior'
-                          ? 'Desde el final de la repetición'
-                          : 'Desde el inicio de la repetición'
-                      }
-                      pulg={mq.altura}
-                      onPulg={(v) => setMq((m) => ({ ...m, altura: v }))}
-                      unidad={unidad}
-                    />
-                  )}
-                </div>
-                <Segmentado<AlineacionMarquilla>
-                  titulo="Alineación a lo largo de la funda"
-                  opciones={[
-                    ['superior', 'Superior'],
-                    ['centro', 'Centro'],
-                    ['inferior', 'Inferior'],
-                  ]}
-                  valor={mq.alineacion}
-                  onCambio={(v) => setMq((m) => ({ ...m, alineacion: v }))}
-                  nota={mq.alineacion === 'centro' ? 'Queda centrada en la repetición.' : undefined}
-                />
-                <div className="grid grid-cols-2 gap-3">
-                  <Segmentado<'1' | '2'>
-                    titulo="Cantidad"
-                    opciones={[
-                      ['1', 'Una'],
-                      ['2', 'Dos'],
-                    ]}
-                    valor={String(mq.cantidad) as '1' | '2'}
-                    onCambio={(v) => setMq((m) => ({ ...m, cantidad: v === '2' ? 2 : 1 }))}
-                  />
-                  {mq.cantidad === 1 ? (
-                    <Segmentado<'izq' | 'der'>
-                      titulo="Lado"
-                      opciones={[
-                        ['izq', 'Izquierdo'],
-                        ['der', 'Derecho'],
-                      ]}
-                      valor={mq.lado}
-                      onCambio={(v) => setMq((m) => ({ ...m, lado: v }))}
-                    />
-                  ) : (
-                    <p className="self-end text-[11px] text-neutral-500 pb-2">Una en cada borde, en espejo.</p>
-                  )}
-                </div>
-              </Seccion>
-            )}
-            {pestana === 'cajetin' && (
-              <Seccion titulo="Datos del cajetín">
-                <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
-                    {CAMPOS_TEXTO.map(([c, etiqueta, ph]) => (
-                      <React.Fragment key={c}>
-                        <Texto
-                          id={`dl-${c}`}
-                          etiqueta={etiqueta}
-                          value={cajetin[c] ?? ''}
-                          onChange={(v) => cambiarCajetin(c, v)}
-                          placeholder={c === 'revDesc' ? (idioma === 'es' ? 'NUEVO' : 'NEW') : ph}
-                          ancho={
-                            c === 'cliente' || c === 'empaque' || c === 'realizadoPor' || c === 'revDesc'
-                              ? 'col-span-2'
-                              : ''
-                          }
-                        />
-                      </React.Fragment>
-                    ))}
-                    <div className="col-span-2">
-                      <label htmlFor="dl-observaciones" className="block text-xs font-bold text-neutral-600 mb-1">
-                        Observaciones
-                      </label>
-                      <textarea
-                        id="dl-observaciones"
-                        rows={2}
-                        value={cajetin.observaciones ?? ''}
-                        onChange={(e) => cambiarCajetin('observaciones', e.target.value)}
-                        className="w-full px-3 py-2 text-sm rounded-xl border border-neutral-200 bg-neutral-50 outline-none focus:ring-2 focus:ring-brand-500"
+                </Seccion>
+                <Seccion titulo="Áreas críticas de impresión">
+                  <div className="flex items-center justify-between gap-3 -mt-2">
+                    <label className="flex items-center gap-2 text-sm font-bold text-neutral-800">
+                      <input
+                        id="dl-areas-on"
+                        type="checkbox"
+                        checked={areasVisibles}
+                        onChange={(e) => setAreasVisibles(e.target.checked)}
+                        className="w-4 h-4 accent-brand-600"
                       />
-                    </div>
+                      Mostrar en el plano
+                    </label>
+                    {Object.keys(areasMan).length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setAreasMan({})}
+                        className={`text-xs font-bold text-brand-700 hover:underline ${presionable}`}
+                      >
+                        Volver a las propuestas
+                      </button>
+                    )}
                   </div>
-                  <p className="text-xs font-bold text-neutral-600 pt-1">Colores y anilox</p>
-                  <div className="grid grid-cols-[auto_minmax(0,1fr)_5rem] gap-x-2 gap-y-1.5 items-center">
-                    {([1, 2, 3, 4, 5, 6, 7, 8] as const).map((n) => (
-                      <React.Fragment key={n}>
-                        <span className="text-xs font-bold text-neutral-400 tabular-nums w-4">{n}</span>
-                        <input
-                          id={`dl-color${n}`}
-                          aria-label={`Color ${n}`}
-                          placeholder="Color"
-                          value={cajetin[`color${n}`] ?? ''}
-                          onChange={(e) => cambiarCajetin(`color${n}`, e.target.value)}
-                          className="h-9 px-3 text-sm rounded-lg border border-neutral-200 bg-neutral-50 outline-none focus:ring-2 focus:ring-brand-500"
-                        />
-                        <input
-                          id={`dl-anilox${n}`}
-                          aria-label={`Anilox ${n}`}
-                          placeholder="Anilox"
-                          value={cajetin[`anilox${n}`] ?? ''}
-                          onChange={(e) => cambiarCajetin(`anilox${n}`, e.target.value)}
-                          className="h-9 px-3 text-sm tabular-nums rounded-lg border border-neutral-200 bg-neutral-50 outline-none focus:ring-2 focus:ring-brand-500"
-                        />
-                      </React.Fragment>
-                    ))}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <Medida
+                      id="dl-area-ancho"
+                      etiqueta="Ancho (todas)"
+                      ayuda="Ancho de todas las áreas, centradas en el paquete"
+                      pulg={areasMan.ancho ?? (areasProp ? String(+areasProp.ancho.toFixed(4)) : '')}
+                      onPulg={(v) => setAreasMan((m) => ({ ...m, ancho: v }))}
+                      unidad={unidad}
+                      disabled={!areasVisibles}
+                    />
+                    <Medida
+                      id="dl-area-panel"
+                      etiqueta="Alto back / front"
+                      ayuda="Costados: BACK PANEL y FRONT PANEL"
+                      pulg={areasMan.altoPanel ?? (areasProp ? String(+areasProp.altoPanel.toFixed(4)) : '')}
+                      onPulg={(v) => setAreasMan((m) => ({ ...m, altoPanel: v }))}
+                      unidad={unidad}
+                      disabled={!areasVisibles}
+                    />
+                    <Medida
+                      id="dl-area-top"
+                      etiqueta="Alto top panel"
+                      ayuda="Cara del centro: TOP PANEL"
+                      pulg={areasMan.altoTop ?? (areasProp ? String(+areasProp.altoTop.toFixed(4)) : '')}
+                      onPulg={(v) => setAreasMan((m) => ({ ...m, altoTop: v }))}
+                      unidad={unidad}
+                      disabled={!areasVisibles}
+                    />
+                    <Medida
+                      id="dl-area-bottom"
+                      etiqueta="Alto max. bottom"
+                      ayuda="Medias tapas: MAX. BOTTOM PRINT AREA"
+                      pulg={areasMan.altoBottom ?? (areasProp ? String(+areasProp.altoBottom.toFixed(4)) : '')}
+                      onPulg={(v) => setAreasMan((m) => ({ ...m, altoBottom: v }))}
+                      unidad={unidad}
+                      disabled={!areasVisibles}
+                    />
                   </div>
                   <p className="text-[11px] text-neutral-500">
-                    Se calculan solos: ancho de material, distancia entre marquillas, manga, repeticiones, bandas y
-                    máquina (COMEXI F2).
+                    Se proponen solas, en pulgadas enteras: ancho = paquete − 1 diámetro; back/front = costado − 24 %
+                    (lata) o − 40 % (botella); top = centro − 0.7 diámetro; max. bottom = 2".
                   </p>
-                </div>
-              </Seccion>
+                </Seccion>
+              </>
+            )}
+            {pestana === 'cajetin' && (
+              <>
+                <Seccion titulo="Solicitud de producto">
+                  <CargarSolicitud
+                    pre="dl"
+                    leyendo={leyendoSolicitud}
+                    cargada={!!solicitud}
+                    error={errorSolicitud}
+                    onArchivo={(f) => void cargarSolicitud(f)}
+                  />
+                  {solicitud && (
+                    <div data-testid="dl-solicitud-resumen" className="space-y-2 text-xs text-neutral-700">
+                      <p>
+                        <b>Solicitud {solicitud.datos.noSolicitud || solicitud.archivo}</b>:{' '}
+                        {solicitud.llenados.length
+                          ? `se llenaron ${solicitud.llenados.length} campos (marcados abajo); revísalos.`
+                          : 'no trae datos para el cajetín.'}
+                      </p>
+                      {solicitud.reemplazados.length > 0 && (
+                        <p className="rounded-xl px-3 py-2 bg-amber-50 text-amber-800">
+                          Se reemplazó lo que habías escrito en:{' '}
+                          {solicitud.reemplazados
+                            .map(
+                              (r) =>
+                                `${NOMBRE_CAMPO[r.campo] ?? r.campo.replace('color', 'Color ')} (antes: ${r.antes})`,
+                            )
+                            .join(' · ')}
+                          .
+                        </p>
+                      )}
+                      <div
+                        data-testid="dl-solicitud-rollo"
+                        className="rounded-xl border border-neutral-200 px-3 py-2 space-y-1"
+                      >
+                        {(
+                          [
+                            ['ancho', 'Ancho de rollo', solicitud.datos.anchoRollo],
+                            ['repeticion', 'Distancia entre marquillas', solicitud.datos.distMarquillas],
+                          ] as const
+                        ).map(([campo, texto, valor]) => {
+                          const dif = difSolicitud.find((x) => x.campo === campo);
+                          return (
+                            <p key={campo} className={dif ? 'text-amber-800 font-bold' : ''}>
+                              {texto}:{' '}
+                              {valor === null
+                                ? 'no viene en la solicitud'
+                                : dif
+                                  ? `⚠ la solicitud pide ${pulgCorta(valor)}, el cálculo da ${pulgCorta(dif.calculo)}`
+                                  : `✓ ${pulgCorta(valor)}, igual que el cálculo`}
+                            </p>
+                          );
+                        })}
+                        {difSolicitud.length > 0 && (
+                          <button
+                            onClick={usarMedidasDeSolicitud}
+                            className={`mt-1 text-xs font-bold px-3 py-1.5 rounded-full bg-brand-600 text-white ${presionable}`}
+                          >
+                            Usar las medidas de la solicitud
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </Seccion>
+                <Seccion titulo="Datos del cajetín">
+                  <FormCajetin
+                    pre="dl"
+                    cajetin={cajetin}
+                    cambiar={cambiarCajetin}
+                    deSolicitud={deSolicitud}
+                    idioma={idioma}
+                  />
+                </Seccion>
+              </>
             )}
           </div>
           {columnaVista}
@@ -959,14 +1091,15 @@ export default function PantallaDieline({
         atras={
           anterior
             ? { label: anterior.titulo, onClick: () => setPestana(anterior.id) }
-            : { label: 'Calculadora', onClick: onVolver }
+            : { label: 'Inicio', onClick: onVolver }
         }
-        atajo={
+        secundaria={
           pestana === 'revisar'
             ? {
-                label: 'Descargar SVG',
-                onClick: () => hoja && descargarSvg(hoja.svg, nombre('svg')),
-                disabled: !puedeDescargar,
+                label: imprimiendo ? 'Preparando…' : 'Imprimir',
+                icono: <Printer className="w-4 h-4" />,
+                onClick: imprimir,
+                disabled: !puedeDescargar || imprimiendo,
               }
             : undefined
         }
@@ -986,15 +1119,6 @@ export default function PantallaDieline({
               }
         }
       />
-    </div>
-  );
-}
-
-function Dato({ titulo, valor }: { titulo: string; valor: string }) {
-  return (
-    <div className="min-w-0">
-      <p className="text-[11px] font-bold uppercase tracking-wide text-neutral-400">{titulo}</p>
-      <p className="font-bold tabular-nums text-neutral-900 break-words">{valor}</p>
     </div>
   );
 }

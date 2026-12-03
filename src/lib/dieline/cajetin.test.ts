@@ -75,6 +75,14 @@ describe('svgHoja', () => {
     expect(h.ancho).toBeCloseTo(Math.max(15, PLANTILLAS.es.ancho), 9);
     expect(h.alto).toBeCloseTo(26 + 0.5 + PLANTILLAS.es.alto, 9);
   });
+  test('ajustar el cajetín: se escala para llenar el ancho de la página', () => {
+    const c = svgCajetin({}, 'es');
+    const ancho = 2 * c.ancho;
+    const h = svgHoja({ svg: '<g/>', ancho, alto: 26 }, c, { ajustarCajetin: true });
+    expect(h.ancho).toBeCloseTo(ancho, 9);
+    expect(h.alto).toBeCloseTo(26 + 0.5 + 2 * c.alto, 9);
+    expect(h.svg).toMatch(/<g id="cajetin" transform="translate\(0 26\.5\) scale\(2\)"/);
+  });
 });
 
 describe('limpiarPlantilla', () => {
@@ -101,5 +109,40 @@ describe('letras del cajetín', () => {
     expect(svg).not.toMatch(/<path id="font_/);
     const letras = svg.match(/<path data-letra="[^"]*"[^>]*stroke="none"[^>]*\/>/g) ?? [];
     expect(letras.length).toBeGreaterThan(1000);
+  });
+});
+
+describe('datos de la referencia: se quitan sin tapar las líneas del cajetín', () => {
+  /** Origen (pulgadas, relativo al recorte) de cada letra de la plantilla. */
+  const origenes = (svg: string) =>
+    [...svg.matchAll(/<path data-letra="[^"]*" transform="matrix\(([^)]*)\)"/g)].map((m) => {
+      const v = m[1].split(',').map(Number);
+      return { x: v[4] / 72, y: v[5] / 72 };
+    });
+  test.each(['es', 'en'] as const)('%s: sin rectángulos blancos encima de la plantilla', (idioma) => {
+    const { svg } = svgCajetin({ cliente: 'X', calibre: '200', manga: '850' }, idioma);
+    const blancos = (svg.match(/<rect[^>]*fill="#ffffff"[^>]*>/g) ?? []).filter((r) => !r.includes('data-tapa'));
+    expect(blancos).toEqual([]);
+  });
+  test.each(['es', 'en'] as const)('%s: no queda ninguna letra de la referencia dentro de las casillas', (idioma) => {
+    const p = PLANTILLAS[idioma];
+    const letras = origenes(svgCajetin({}, idioma).svg);
+    for (const c of Object.values(p.casillas).filter((c) => !c.fija)) {
+      const dentro = letras.filter(
+        (l) => l.x >= c.x && l.x <= c.x + c.ancho && l.y >= c.y + c.alto * 0.15 && l.y <= c.y + c.alto,
+      );
+      expect(dentro, JSON.stringify(c)).toEqual([]);
+    }
+  });
+  test.each(['es', 'en'] as const)('%s: las etiquetas impresas del cajetín siguen ahí', (idioma) => {
+    const antes = (svgCajetin({}, idioma).svg.match(/data-letra=/g) ?? []).length;
+    expect(antes).toBeGreaterThan(900);
+  });
+  test.each([
+    ['es', ['Fecha:', 'Calibre:', 'Lineatura:', 'Material a imprimir:']],
+    ['en', ['Date:', 'Gauge:', 'Line Screen:', 'Material to print:']],
+  ] as const)('%s: las etiquetas de las casillas se conservan', (idioma, etiquetas) => {
+    const texto = [...svgCajetin({}, idioma).svg.matchAll(/data-letra="([^"]*)"/g)].map((m) => m[1]).join('');
+    for (const e of etiquetas) expect(texto).toContain(e);
   });
 });

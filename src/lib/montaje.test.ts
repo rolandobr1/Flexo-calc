@@ -30,9 +30,9 @@ describe('montaje', () => {
     const m = montaje({ ...baseArroz, lamina: 19, anchoFunda: 7.75, dev: 7.75, reps: 2, bandas: 2, medicion: null, colores: 4 });
     expect(m.plancha).toEqual({ ancho: 38, alto: 15.5 });
     expect(m.celdas.map((c) => [c.x, c.y])).toEqual([[0, 0], [0, 7.75], [19, 0], [19, 7.75]]);
-    // Sin medición se cobra la plancha completa.
-    expect(m.general!.rect).toEqual({ x0: 0, x1: 38, y0: 0, y1: 15.5 });
-    expect(m.areaTotal).toBeCloseTo(38 * 15.5 * 4, 9);
+    // Sin medición se cobra la plancha completa más 1" de margen por lado.
+    expect(m.general!.rect).toEqual({ x0: -1, x1: 39, y0: -1, y1: 16.5 });
+    expect(m.areaTotal).toBeCloseTo(40 * 17.5 * 4, 9);
   });
 
   test('traslape cuando el desarrollo es menor que el ancho de la funda', () => {
@@ -87,7 +87,7 @@ describe('celda bajo el puntero', () => {
 });
 
 describe('zonas propias en la plancha', () => {
-  test('Snowhite: Negro solo en la esquina inferior derecha → 16 × 8.5; total = Negro + 3 × general', () => {
+  test('Snowhite: Negro solo en la esquina inferior derecha → 16 × 9 (antes 16 × 8.5); total = Negro + 3 × general', () => {
     const med: MedicionArte = {
       modo: 'unidad',
       marco: { anchoIn: 19, altoIn: 7.75 },
@@ -97,12 +97,12 @@ describe('zonas propias en la plancha', () => {
       margenIn: 1,
     };
     const m = montaje({ ...baseArroz, lamina: 19, anchoFunda: 7.75, dev: 7.75, reps: 2, bandas: 2, colores: 4, medicion: med });
-    expect(m.tintas).toEqual([{ tinta: 'Negro', rect: { x0: 19, x1: 35, y0: 7, y1: 15.5 }, area: 136 }]);
-    expect(m.areaTotal).toBeCloseTo(136 + 3 * 496, 9);
+    expect(m.tintas).toEqual([{ tinta: 'Negro', rect: { x0: 19, x1: 35, y0: 7, y1: 16 }, area: 144 }]);
+    expect(m.areaTotal).toBeCloseTo(144 + 3 * 544, 9);
     const filas = calcularConfiguraciones({ ancho: 7.75, largo: 19, colores: 4, bandas: 2, tipo: 'funda', medicion: med });
     const f = filas.find((c) => c.manga === 404 && c.reps === 2)!;
-    expect(m.areaTotal * COSTO_BASE_POR_AREA * IVA).toBeCloseTo(f.costoTotal, 6); // $574.90
-    expect(f.costoTotal).toBeCloseTo((136 + 3 * 496) * 0.354, 6);
+    expect(m.areaTotal * COSTO_BASE_POR_AREA * IVA).toBeCloseTo(f.costoTotal, 6); // $628.70 (antes $574.90)
+    expect(f.costoTotal).toBeCloseTo((144 + 3 * 544) * 0.354, 6);
   });
 });
 
@@ -121,11 +121,11 @@ describe('medida manual del área cobrada', () => {
     expect(fila.costoTotal).toBeCloseTo((18.25 * 23.835 * 2 + 50) * COSTO_BASE_POR_AREA * IVA, 6);
   });
 
-  test('si es mayor que la plancha se recorta a la plancha', () => {
+  test('si es mayor que la plancha se recorta a la plancha más el margen', () => {
     const m = montaje({ ...baseArroz, medicion: conManual([{ tinta: 'A', ancho: 60, alto: 99, indice: 0 }]) });
     const a = m.tintas.find((t) => t.indice === 0)!;
-    expect(a.area).toBeCloseTo(40 * 25.92, 9);
-    expect(a.rect.x1).toBeLessThanOrEqual(40);
-    expect(a.rect.y1).toBeLessThanOrEqual(25.92);
+    expect(a.area).toBeCloseTo(42 * 27.92, 9);
+    expect(a.rect.x1).toBeLessThanOrEqual(41);
+    expect(a.rect.y1).toBeLessThanOrEqual(26.92);
   });
 });
