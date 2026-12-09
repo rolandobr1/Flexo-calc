@@ -16,6 +16,14 @@ import BarraPasos, { type InfoPaso, type PasoId } from './components/BarraPasos'
 import BarraNavegacion, { presionable, type AccionNav } from './components/BarraNavegacion';
 import PasoFunda, { type DatosFunda } from './components/PasoFunda';
 import PasoArte from './components/PasoArte';
+import DatosPlano from './components/DatosPlano';
+import type { CampoCajetin, DatosCajetin } from './lib/dieline/cajetin';
+import { datosDeSolicitud, leerSolicitud } from './lib/dieline/solicitud';
+import { textosDeSolicitud } from './services/leerSolicitudPdf';
+import { svgPlanoMontaje } from './lib/planoFunda';
+import { svgVistaColocacion, carasDe, colocacionAjustada, COLOCACION_VACIA, imagenesDeLamina, type EstadoColocacion } from './components/ColocarArte';
+import { errorFuelle, extremosCara, zonaTinta } from './lib/arteSuelto';
+import { componerLamina } from './services/componerArte';
 import PasoMontaje from './components/PasoMontaje';
 import PasoResultados from './components/PasoResultados';
 import TablaMangas from './components/TablaMangas';
@@ -34,6 +42,7 @@ const DATOS_VACIOS: DatosFunda = {
   colores: '',
   largoEs: 'bolsa',
   dorsoImpreso: true,
+  fuelle: '',
 };
 
 export default function App() {
@@ -42,6 +51,57 @@ export default function App() {
   const [arte, setArte] = useState<ArteCargado | null>(null);
   const [archivo, setArchivo] = useState<File | null>(null);
   const [estado, dispatch] = useReducer(medidorReducer, estadoInicial);
+  // Arte suelto (sin montaje): se coloca dentro de la funda y la app arma la lámina.
+  const [modoArte, setModoArte] = useState<'montaje' | 'suelto'>('montaje');
+  // Datos del plano (cajetín): opcionales, a mano o desde la solicitud de producto.
+  const [cajetin, setCajetin] = useState<DatosCajetin>({ juegos: '1' });
+  const [deSolicitud, setDeSolicitud] = useState<Set<CampoCajetin>>(new Set());
+  const [solicitudCargada, setSolicitudCargada] = useState<string | null>(null);
+  const [leyendoSolicitud, setLeyendoSolicitud] = useState(false);
+  const [errorSolicitud, setErrorSolicitud] = useState<string | null>(null);
+  const cambiarCajetin = (c: keyof DatosCajetin, v: string) => {
+    setCajetin((d) => ({ ...d, [c]: v }));
+    setDeSolicitud((m) => {
+      if (!m.has(c as CampoCajetin)) return m;
+      const n = new Set(m);
+      n.delete(c as CampoCajetin);
+      return n;
+    });
+  };
+  const cargarSolicitud = async (file: File) => {
+    setErrorSolicitud(null);
+    setLeyendoSolicitud(true);
+    try {
+      const s = leerSolicitud(await textosDeSolicitud(file));
+      if (!s.razonSocial && !s.noParte && !s.noSolicitud) {
+        throw new Error('No parece una Solicitud de Producto: no se encontraron sus datos.');
+      }
+      const nuevos = datosDeSolicitud(s);
+      setCajetin((d) => ({ ...d, ...nuevos }));
+      setDeSolicitud(new Set(Object.keys(nuevos) as CampoCajetin[]));
+      // Medidas de la funda: solo lo que la solicitud trae.
+      const cambios: Partial<DatosFunda> = {};
+      if (s.anchoFunda !== null || s.largoFunda !== null) Object.assign(cambios, { tipo: 'funda', largoEs: 'bolsa' });
+      if (s.anchoFunda !== null) cambios.medidaManga = String(s.anchoFunda);
+      if (s.largoFunda !== null) cambios.largo = String(s.largoFunda);
+      if (s.fuelle !== null) cambios.fuelle = String(s.fuelle);
+      if (s.dosCaras !== null) cambios.dorsoImpreso = s.dosCaras;
+      const nColores = s.colores.filter(Boolean).length;
+      if (nColores) cambios.colores = String(nColores);
+      setDatos((d) => {
+        const nuevo = { ...d, ...cambios };
+        // Como al escribir el largo: se sugieren las bandas que caben.
+        if (cambios.largo !== undefined || cambios.largoEs !== undefined || cambios.tipo !== undefined) nuevo.bandas = sugerirBandas(nuevo);
+        return nuevo;
+      });
+      setSolicitudCargada(file.name);
+    } catch (e) {
+      setErrorSolicitud(e instanceof Error ? e.message : 'No se pudo leer la solicitud.');
+    } finally {
+      setLeyendoSolicitud(false);
+    }
+  };
+  const [colocacion, setColocacion] = useState<EstadoColocacion>(COLOCACION_VACIA);
   const [showTableModal, setShowTableModal] = useState(false);
   // Unidad en que se escriben las medidas en ①; se recuerda en este navegador.
   // Al abrir la app se ve el menú de inicio.
@@ -98,10 +158,52 @@ export default function App() {
   );
   useEffect(() => {
     const m = estado.marcoIn;
-    if (estado.marcoConfirmado && dimsFunda && m && (dimsFunda.anchoIn !== m.anchoIn || dimsFunda.altoIn !== m.altoIn)) {
+    if (
+      estado.marcoConfirmado &&
+      dimsFunda &&
+      m &&
+      (dimsFunda.anchoIn !== m.anchoIn || dimsFunda.altoIn !== m.altoIn)
+    ) {
       dispatch({ t: 'CONFIRMAR_MARCO', dim: dimsFunda });
     }
   }, [dimsFunda?.anchoIn, dimsFunda?.altoIn, estado.marcoConfirmado, estado.marcoIn]);
+
+  // Los nombres de los colores (cajetín) son los de las tintas del visor y de los resultados.
+  const nombresColores = ([1, 2, 3, 4, 5, 6, 7, 8] as const).map((k) => cajetin[`color${k}`]?.trim() || `Tinta ${k}`);
+  useEffect(() => {
+    const iguales = nombresColores.every((nom, j) => estado.tintas[j]?.nombre === nom);
+    if (!iguales) dispatch({ t: 'NOMBRES_TINTAS', nombres: nombresColores });
+  }, [nombresColores.join('|'), estado.tintas]);
+
+  /** Arma la lámina con el arte colocado y la deja medida en el visor (marco y zona ya puestos). */
+  const armarLamina = async (d: DatosFunda, v: EstadoColocacion): Promise<boolean> => {
+    const caras = carasDe(d);
+    const ajustada = colocacionAjustada(v, caras);
+    const imagenes = imagenesDeLamina(d, ajustada);
+    if (!caras.length || !imagenes.length) return false;
+    const lamina = await componerLamina({ caras, imagenes });
+    const k = 1 / (lamina.pulgadasPorPx ?? 1);
+    const z = zonaTinta(imagenes.map((i) => i.rect));
+    setColocacion(ajustada);
+    setArte(lamina);
+    setArchivo(null);
+    dispatch({
+      t: 'ARTE_COLOCADO',
+      marcoPx: { izq: 0, arr: 0, der: lamina.anchoPx, aba: lamina.altoPx },
+      marcoIn: {
+        anchoIn: Math.max(...caras.map((c) => extremosCara(c).x1)),
+        altoIn: Math.max(...caras.map((c) => c.alto)),
+      },
+      generalPx: z ? { izq: z.x0 * k, arr: z.y0 * k, der: z.x1 * k, aba: z.y1 * k } : null,
+    });
+    return true;
+  };
+
+  // Lámina armada por la app: si cambia la funda en ①, se vuelve a armar con las mismas colocaciones.
+  useEffect(() => {
+    if (estado.origen !== 'colocado' || !arte) return;
+    armarLamina(datos, colocacion);
+  }, [datos.largo, datos.medidaManga, datos.largoEs, datos.tipo, datos.dorsoImpreso, datos.fuelle]);
 
   /** Bandas sugeridas según la lámina (frente + dorso en fundas abiertas). */
   const sugerirBandas = (d: DatosFunda): string => {
@@ -127,17 +229,27 @@ export default function App() {
     setArte(null);
     setArchivo(null);
     dispatch({ t: 'REINICIAR' });
+    setModoArte('montaje');
+    setColocacion(COLOCACION_VACIA);
+    setCajetin({ juegos: '1' });
+    setDeSolicitud(new Set());
+    setSolicitudCargada(null);
+    setErrorSolicitud(null);
     setPaso('funda');
   };
 
-  const errorFunda = validarEntrada({
-    ancho: parseFloat(datos.medidaManga),
-    largo: largoPlancha,
-    colores,
-    bandas: parseInt(datos.bandas),
-    tipo: datos.tipo,
-    medicion: null,
-  });
+  const errorFunda =
+    validarEntrada({
+      ancho: parseFloat(datos.medidaManga),
+      largo: largoPlancha,
+      colores,
+      bandas: parseInt(datos.bandas),
+      tipo: datos.tipo,
+      medicion: null,
+    }) ??
+    (datos.tipo === 'funda' && datos.largoEs === 'bolsa'
+      ? errorFuelle(parseFloat(datos.fuelle) || 0, parseFloat(datos.largo))
+      : null);
 
   // Mangas para el montaje: la recomendada y las 4 alternativas de la comparativa.
   const [mangaElegida, setMangaElegida] = useState<string | null>(null);
@@ -164,19 +276,35 @@ export default function App() {
   const pasos: InfoPaso[] = [
     { id: 'funda', titulo: 'Funda', completo: !errorFunda, disponible: true },
     { id: 'arte', titulo: 'Arte', completo: estado.marcoConfirmado && !!arte, disponible: !errorFunda },
-    { id: 'montaje', titulo: 'Montaje', completo: !!medicion, disponible: !errorFunda && estado.marcoConfirmado && !!arte },
+    {
+      id: 'montaje',
+      titulo: 'Montaje',
+      completo: !!medicion,
+      disponible: !errorFunda && estado.marcoConfirmado && !!arte,
+    },
     { id: 'resultados', titulo: 'Resultados', completo: false, disponible: !errorFunda },
   ];
 
   // Navegación: un solo botón principal por paso, siempre en el mismo lugar (barra inferior).
   const marcoDibujado = !!estado.marcoPx && !!dimsFunda && !!arte;
-  const irResultados: AccionNav = { label: 'Omitir arte → Resultados', onClick: () => setPaso('resultados'), disabled: !!errorFunda };
+  const irResultados: AccionNav = {
+    label: 'Omitir arte → Resultados',
+    onClick: () => setPaso('resultados'),
+    disabled: !!errorFunda,
+  };
   const nav: { atras?: AccionNav; atajo?: AccionNav; principal?: AccionNav } =
     paso === 'funda'
       ? {
           atras: { label: 'Inicio', onClick: () => setPantalla('inicio') },
-          principal: { label: 'Siguiente: Arte', onClick: () => setPaso('arte'), disabled: !!errorFunda, pista: errorFunda ?? undefined },
-          atajo: medicion ? { label: 'Ver resultados', onClick: () => setPaso('resultados'), disabled: !!errorFunda } : irResultados,
+          principal: {
+            label: 'Siguiente: Arte',
+            onClick: () => setPaso('arte'),
+            disabled: !!errorFunda,
+            pista: errorFunda ?? undefined,
+          },
+          atajo: medicion
+            ? { label: 'Ver resultados', onClick: () => setPaso('resultados'), disabled: !!errorFunda }
+            : irResultados,
         }
       : paso === 'arte'
         ? {
@@ -184,7 +312,16 @@ export default function App() {
             atajo: estado.marcoConfirmado ? undefined : irResultados,
             principal: estado.marcoConfirmado
               ? { label: 'Siguiente: Montaje', onClick: () => setPaso('montaje') }
-              : {
+              : !arte && modoArte === 'suelto'
+                ? {
+                    label: 'Listo, medir',
+                    disabled: !colocacion.frente || !carasDe(datos).length,
+                    pista: 'Sube la imagen del arte',
+                    onClick: async () => {
+                      if (await armarLamina(datos, colocacion)) setPaso('montaje');
+                    },
+                  }
+                : {
                   label: 'Confirmar marco y seguir',
                   disabled: !marcoDibujado,
                   pista: !arte ? 'Sube o pega el arte (o usa "Omitir arte")' : 'Dibuja el marco sobre el arte',
@@ -201,9 +338,10 @@ export default function App() {
               principal: { label: 'Siguiente: Resultados', onClick: () => setPaso('resultados') },
             }
           : {
-              atras: estado.marcoConfirmado && arte
-                ? { label: 'Montaje', onClick: () => setPaso('montaje') }
-                : { label: 'Funda', onClick: () => setPaso('funda') },
+              atras:
+                estado.marcoConfirmado && arte
+                  ? { label: 'Montaje', onClick: () => setPaso('montaje') }
+                  : { label: 'Funda', onClick: () => setPaso('funda') },
             };
 
   const enDieline = pantalla === 'dieline';
@@ -217,8 +355,9 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-neutral-50 text-neutral-900 font-sans p-4 md:p-8 pb-32 md:pb-32">
-      <div className="max-w-5xl mx-auto space-y-6">
-        <header className="flex flex-wrap items-center gap-4">
+      {/* Todas las pantallas con el mismo ancho (7xl); la barra de arriba lo ocupa completo. */}
+      <div className="max-w-7xl mx-auto space-y-6">
+        <header className="w-full flex flex-wrap items-center gap-4">
           <div className="flex-1 min-w-[16rem] flex items-center gap-4">
             <button
               onClick={() => setPantalla('inicio')}
@@ -230,7 +369,9 @@ export default function App() {
             </button>
             <div className="h-10 w-px bg-neutral-200" aria-hidden="true" />
             <div>
-              <h1 className="text-xl font-bold tracking-tight text-neutral-900 sm:text-2xl leading-tight">FlexoCalc Pro</h1>
+              <h1 className="text-xl font-bold tracking-tight text-neutral-900 sm:text-2xl leading-tight">
+                FlexoCalc Pro
+              </h1>
               <p className="text-marca-gris text-xs sm:text-sm">Costos y selección de mangas Comexi F2 ML</p>
             </div>
           </div>
@@ -244,48 +385,56 @@ export default function App() {
             </button>
           )}
           {!enInicio && (
-          <>
-          <div role="group" aria-label="Pantallas" className="flex flex-wrap rounded-full border border-neutral-200 bg-white p-1 gap-1">
-            {(
-              [
-                ['calculadora', 'Cálculo de costo de placas', Calculator],
-                ['dieline', 'Dieline', Ruler],
-                ['marquillas', 'Marquillas', Crosshair],
-              ] as const
-            ).map(([id, texto, Icono]) => {
-              const activa = pantalla === id;
-              return (
-                <button
-                  key={id}
-                  onClick={() => {
-                    if (id === 'dieline') setDielineMontado(true);
-                    if (id === 'marquillas') setMarquillasMontado(true);
-                    setPantalla(id);
-                  }}
-                  aria-pressed={activa}
-                  aria-current={activa ? 'page' : undefined}
-                  className={`flex items-center gap-2 text-sm font-bold px-4 py-1.5 rounded-full ${presionable} ${
-                    activa ? 'bg-brand-600 text-white' : 'text-neutral-700 hover:bg-neutral-100'
-                  }`}
-                >
-                  <Icono className="w-4 h-4" />
-                  {texto}
-                </button>
-              );
-            })}
-          </div>
-          <button
-            onClick={() => setShowTableModal(true)}
-            className={`flex items-center gap-2 text-sm font-bold text-neutral-700 bg-white border border-neutral-200 hover:border-neutral-300 px-4 py-2 rounded-full ${presionable}`}
-          >
-            <TableIcon className="w-4 h-4" />
-            Tabla de mangas
-          </button>
-          </>
+            // Siempre igual en todas las pantallas: 4 botones del mismo tamaño en una barra de ancho completo.
+            <div
+              aria-label="Navegación principal"
+              className="basis-full grid grid-cols-2 lg:grid-cols-4 auto-rows-fr gap-1 rounded-3xl lg:rounded-full border border-neutral-200 bg-white p-1"
+            >
+              <div role="group" aria-label="Pantallas" className="contents">
+                {(
+                  [
+                    ['calculadora', 'Cálculo de costo de placas', Calculator],
+                    ['dieline', 'Dieline', Ruler],
+                    ['marquillas', 'Marquillas', Crosshair],
+                  ] as const
+                ).map(([id, texto, Icono]) => {
+                  const activa = pantalla === id;
+                  return (
+                    <button
+                      key={id}
+                      onClick={() => {
+                        if (id === 'dieline') setDielineMontado(true);
+                        if (id === 'marquillas') setMarquillasMontado(true);
+                        setPantalla(id);
+                      }}
+                      aria-pressed={activa}
+                      aria-current={activa ? 'page' : undefined}
+                      className={`flex items-center justify-center gap-2 min-h-10 px-3 py-1.5 text-xs sm:text-sm font-bold leading-tight text-center rounded-full lg:whitespace-nowrap ${presionable} ${
+                        activa ? 'bg-brand-600 text-white' : 'text-neutral-700 hover:bg-neutral-100'
+                      }`}
+                    >
+                      <Icono className="w-4 h-4 shrink-0" />
+                      {texto}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                onClick={() => setShowTableModal(true)}
+                className={`flex items-center justify-center gap-2 min-h-10 px-3 py-1.5 text-xs sm:text-sm font-bold leading-tight text-center rounded-full lg:whitespace-nowrap text-neutral-700 hover:bg-neutral-100 ${presionable}`}
+              >
+                <TableIcon className="w-4 h-4 shrink-0" />
+                Tabla de mangas
+              </button>
+            </div>
           )}
         </header>
 
-        {enInicio && <MenuInicio onElegir={elegirInicio} />}
+        {enInicio && (
+          <div className="max-w-5xl mx-auto">
+            <MenuInicio onElegir={elegirInicio} />
+          </div>
+        )}
 
         {dielineMontado && (
           <div hidden={!enDieline}>
@@ -308,6 +457,17 @@ export default function App() {
           <BarraPasos pasos={pasos} activo={paso} onIr={setPaso} />
 
           {paso === 'funda' && (
+            <DatosPlano
+              cajetin={cajetin}
+              cambiar={cambiarCajetin}
+              deSolicitud={deSolicitud}
+              leyendo={leyendoSolicitud}
+              cargada={solicitudCargada}
+              error={errorSolicitud}
+              onSolicitud={(f) => void cargarSolicitud(f)}
+            />
+          )}
+          {paso === 'funda' && (
             <PasoFunda
               datos={datos}
               onCambio={cambiar}
@@ -315,6 +475,9 @@ export default function App() {
               error={errorFunda}
               unidad={unidad}
               onUnidad={setUnidad}
+              cajetin={cajetin}
+              onCajetin={cambiarCajetin}
+              deSolicitud={deSolicitud}
             />
           )}
 
@@ -330,6 +493,10 @@ export default function App() {
                 setArchivo(f);
               }}
               onIrFunda={() => setPaso('funda')}
+              modoArte={modoArte}
+              onModoArte={setModoArte}
+              colocacion={colocacion}
+              onColocacion={setColocacion}
             />
           )}
 
@@ -352,6 +519,14 @@ export default function App() {
               datos={datos}
               medicion={medicion}
               onIrFunda={() => setPaso('funda')}
+              cajetin={cajetin}
+              plano={() =>
+                estado.origen === 'colocado'
+                  ? svgVistaColocacion(datos, colocacion)
+                  : arte && estado.marcoPx && estado.marcoIn
+                    ? svgPlanoMontaje(arte, estado.marcoPx, estado.marcoIn, estado.horizontalEsX)
+                    : null
+              }
             />
           )}
         </div>

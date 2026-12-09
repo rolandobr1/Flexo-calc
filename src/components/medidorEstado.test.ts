@@ -481,3 +481,30 @@ describe('frente / lámina completa al cambiar de arte', () => {
     expect(s.marcoConfirmado).toBe(false);
   });
 });
+
+describe('arte colocado (sin montaje)', () => {
+  const colocado = () =>
+    correr([
+      { t: 'SINCRONIZAR_TINTAS', n: 2 },
+      { t: 'SOLO_FRENTE', soloFrente: true },
+      { t: 'ORIENTACION', horizontalEsX: false },
+      { t: 'ARTE_COLOCADO', marcoPx: r(0, 0, 360, 120), marcoIn: { anchoIn: 36, altoIn: 12 }, generalPx: r(60, 40, 300, 80) },
+    ]);
+  test('ARTE_COLOCADO deja marco confirmado y zona general', () => {
+    const s = colocado();
+    expect(s.origen).toBe('colocado');
+    expect(s.marcoConfirmado).toBe(true);
+    expect(s.paso).toBe('impresion');
+    expect(s.modo).toBe('unidad');
+    expect(s.soloFrente).toBe(false);
+    expect(s.horizontalEsX).toBe(true);
+    const m = aMedicion(s)!;
+    expect(m.marco).toEqual({ anchoIn: 36, altoIn: 12 });
+    expect(m.general).toEqual({ x0: 6, x1: 30, y0: 4, y1: 8 });
+    expect(tintasVisibles(s)).toHaveLength(2);
+  });
+  test('un arte nuevo vuelve a origen archivo', () => {
+    expect(estadoInicial.origen).toBe('archivo');
+    expect(medidorReducer(colocado(), { t: 'NUEVO_ARTE' }).origen).toBe('archivo');
+  });
+});

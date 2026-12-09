@@ -9,9 +9,9 @@ import BarraPasos, { type InfoPaso } from '../BarraPasos';
 import VisorPlano from '../dieline/VisorPlano';
 import { Campo, Segmentado } from '../Campos';
 import type { Unidad } from '../../lib/unidades';
-import { FRANJA_LATERAL, type Marquilla } from '../../lib/dieline/calculo';
+import type { Marquilla } from '../../lib/dieline/calculo';
 import { mangasConDesarrollo, siguienteDesarrollo } from '../../lib/dieline/manga';
-import { svgHoja, type Cuadricula } from '../../lib/dieline/svg';
+import { svgHoja, type Cuadricula, type SinTinta } from '../../lib/dieline/svg';
 import { svgCajetin, type CampoCajetin, type DatosCajetin } from '../../lib/dieline/cajetin';
 import { pulgCorta, type Idioma } from '../../lib/dieline/textos';
 import { descargarPdf, imprimirPdf, nombreArchivo } from '../../lib/dieline/exportar';
@@ -20,6 +20,7 @@ import { textosDeSolicitud } from '../../services/leerSolicitudPdf';
 import {
   calcularPlanoMarquillas,
   cuadriculaMarquillasPorDefecto,
+  SIN_TINTA_MARQUILLAS,
   opcionesMangaRepeticion,
   repeticionesCercanas,
   svgPlanoMarquillas,
@@ -29,9 +30,11 @@ import {
 import {
   CLAVE_REALIZADO,
   CargarSolicitud,
+  CUADRICULA_INICIAL,
   Dato,
   EditorCuadricula,
   EditorMarquilla,
+  EditorSinTinta,
   FormCajetin,
   ListaAvisos,
   MARQUILLA_INICIAL,
@@ -43,7 +46,10 @@ import {
   hoy,
   leer,
   num,
+  valorDeCuadricula,
+  type CampoCuadricula,
   type FormCuadricula,
+  type ExtremoSinTinta,
   type FormMarquilla,
 } from '../dieline/comunes';
 
@@ -79,17 +85,18 @@ export default function PantallaMarquillas({
   const [bandas, setBandas] = useState('1');
   /** Franja sin tinta en los bordes: solo si el usuario la pide. */
   const [franja, setFranja] = useState(false);
+  /** Medida de cada zona sin tinta (texto en pulgadas). */
+  const [sinTintaTxt, setSinTintaTxt] = useState<Record<ExtremoSinTinta, string>>({
+    arriba: String(SIN_TINTA_MARQUILLAS.arriba),
+    abajo: String(SIN_TINTA_MARQUILLAS.abajo),
+    izq: String(SIN_TINTA_MARQUILLAS.izq),
+    der: String(SIN_TINTA_MARQUILLAS.der),
+  });
   const [mangaElegida, setMangaElegida] = useState<string | null>(null);
   /** Medidas del rollo que vinieron de la solicitud y todavía no se editaron. */
   const [rolloDeSolicitud, setRolloDeSolicitud] = useState<Set<'ancho' | 'repeticion'>>(new Set());
   const [mq, setMq] = useState<FormMarquilla>(MARQUILLA_INICIAL);
-  const [cuadricula, setCuadricula] = useState<FormCuadricula>({
-    activa: false,
-    paso: '',
-    lados: '',
-    arriba: '',
-    abajo: '',
-  });
+  const [cuadricula, setCuadricula] = useState<FormCuadricula>(CUADRICULA_INICIAL);
   const [cajetin, setCajetin] = useState<DatosCajetin>(() => ({
     fecha: hoy(),
     realizadoPor: leer(CLAVE_REALIZADO) ?? '',
@@ -180,16 +187,26 @@ export default function PantallaMarquillas({
     cantidad: mq.cantidad,
     lado: mq.lado,
   };
+  const mNum = (v: string) => (v.trim() === '' ? 0 : num(v));
+  const sinTinta: SinTinta | null = franja
+    ? {
+        arriba: mNum(sinTintaTxt.arriba),
+        abajo: mNum(sinTintaTxt.abajo),
+        izq: mNum(sinTintaTxt.izq),
+        der: mNum(sinTintaTxt.der),
+      }
+    : null;
+  const sinTintaValida = !sinTinta || Object.values(sinTinta).every((v) => Number.isFinite(v) && v >= 0);
   const { geo, avisos: avisosCalculo } = calcularPlanoMarquillas({
     ancho: an,
     repeticion: rep,
     bandas: nBandas,
     reps: manga?.reps ?? NaN,
     marquilla,
-    franjaSinTinta: franja,
+    sinTinta,
   });
   const bandasValidas = Number.isInteger(nBandas) && nBandas >= 1;
-  const rolloCompleto = an > 0 && rep > 0 && bandasValidas && !!manga;
+  const rolloCompleto = an > 0 && rep > 0 && bandasValidas && !!manga && sinTintaValida;
   const avisos: AvisoMq[] = [];
   const avisosExtra: { codigo: string; bloquea: boolean; mensaje: string }[] = [];
   if (rolloCompleto) {
@@ -198,13 +215,20 @@ export default function PantallaMarquillas({
   const todos = [...avisos, ...avisosExtra];
   const bloqueo = todos.find((x) => x.bloquea);
 
-  const cuadriculaDef = cuadriculaMarquillasPorDefecto();
-  const valorCuadricula = (k: 'paso' | 'lados' | 'arriba' | 'abajo') =>
-    cuadricula[k] !== '' ? cuadricula[k] : String(cuadriculaDef[k]);
+  // Enlazada a las medidas de las zonas sin tinta (aunque la casilla de las zonas esté apagada).
+  const zonasEscritas: SinTinta = {
+    arriba: mNum(sinTintaTxt.arriba),
+    abajo: mNum(sinTintaTxt.abajo),
+    izq: mNum(sinTintaTxt.izq),
+    der: mNum(sinTintaTxt.der),
+  };
+  const cuadriculaDef = cuadriculaMarquillasPorDefecto(zonasEscritas);
+  const valorCuadricula = (k: CampoCuadricula) => valorDeCuadricula(cuadricula, k, cuadriculaDef);
   const cuadriculaFinal: Cuadricula | null = cuadricula.activa
     ? {
         paso: num(valorCuadricula('paso')),
-        lados: num(valorCuadricula('lados')),
+        lados: num(valorCuadricula('izq')),
+        der: num(valorCuadricula('der')),
         arriba: num(valorCuadricula('arriba')),
         abajo: num(valorCuadricula('abajo')),
       }
@@ -508,8 +532,21 @@ export default function PantallaMarquillas({
                       onChange={(e) => setFranja(e.target.checked)}
                       className="w-4 h-4 accent-brand-600"
                     />
-                    Franja sin tinta en los bordes del rollo ({pulgCorta(FRANJA_LATERAL)})
+                    Zonas sin tinta (a los lados del rollo y arriba y abajo del cilindro)
                   </label>
+                  {franja && (
+                    <EditorSinTinta
+                      pre="pm"
+                      valor={(e) => sinTintaTxt[e]}
+                      onCambio={(e, v) => setSinTintaTxt((t) => ({ ...t, [e]: v }))}
+                      unidad={unidad}
+                    />
+                  )}
+                  {!sinTintaValida && (
+                    <p className="text-xs rounded-xl px-3 py-2 bg-red-50 text-red-700">
+                      Las zonas sin tinta son medidas de 0 en adelante.
+                    </p>
+                  )}
                   {bandas.trim() !== '' && !bandasValidas && (
                     <p className="text-xs rounded-xl px-3 py-2 bg-red-50 text-red-700">
                       Las bandas son un número entero de 1 en adelante.
@@ -574,6 +611,8 @@ export default function PantallaMarquillas({
                     setCuadricula={setCuadricula}
                     valor={valorCuadricula}
                     unidad={unidad}
+                    plano={geo ? { ancho: geo.anchoTotal, alto: geo.altoTotal } : null}
+                    cambiarZonas={(m) => setSinTintaTxt((t) => ({ ...t, ...m }))}
                   />
                 </Seccion>
               </>

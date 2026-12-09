@@ -280,11 +280,47 @@ export function EditorMarquilla({
 
 export interface FormCuadricula {
   activa: boolean;
+  /** Márgenes iguales a las zonas sin tinta (y se mueven con ellas). */
+  enlazada: boolean;
   paso: string;
-  lados: string;
+  izq: string;
+  der: string;
   arriba: string;
   abajo: string;
 }
+
+export const CUADRICULA_INICIAL: FormCuadricula = {
+  activa: false,
+  enlazada: true,
+  paso: '',
+  izq: '',
+  der: '',
+  arriba: '',
+  abajo: '',
+};
+
+export type CampoCuadricula = 'paso' | 'izq' | 'der' | 'arriba' | 'abajo';
+
+/** Valor que se muestra de un campo de la cuadrícula: lo escrito o el de por defecto; enlazada, los márgenes son los de las zonas sin tinta. */
+export function valorDeCuadricula(
+  c: FormCuadricula,
+  k: CampoCuadricula,
+  def: { paso: number; lados: number; der?: number; arriba: number; abajo: number } | null,
+): string {
+  const porDefecto = def
+    ? { paso: def.paso, izq: def.lados, der: def.der ?? def.lados, arriba: def.arriba, abajo: def.abajo }[k]
+    : null;
+  const deDefecto = porDefecto === null ? '' : String(+porDefecto.toFixed(4));
+  if (k !== 'paso' && c.enlazada) return deDefecto;
+  return c[k] !== '' ? c[k] : deDefecto;
+}
+
+const MARGENES: [Exclude<CampoCuadricula, 'paso'>, string][] = [
+  ['arriba', 'Arriba'],
+  ['abajo', 'Abajo'],
+  ['izq', 'Izquierda'],
+  ['der', 'Derecha'],
+];
 
 export function EditorCuadricula({
   pre,
@@ -292,13 +328,36 @@ export function EditorCuadricula({
   setCuadricula,
   valor: valorCuadricula,
   unidad,
+  plano,
+  cambiarZonas,
 }: {
   pre: string;
   cuadricula: FormCuadricula;
   setCuadricula: React.Dispatch<React.SetStateAction<FormCuadricula>>;
-  valor: (k: 'paso' | 'lados' | 'arriba' | 'abajo') => string;
+  valor: (k: CampoCuadricula) => string;
   unidad: Unidad;
+  /** Ancho y alto del plano (para el tamaño total de la cuadrícula); null sin plano. */
+  plano: { ancho: number; alto: number } | null;
+  /** Enlazada: cambiar el tamaño de la cuadrícula cambia las zonas sin tinta (repartido igual a cada lado). */
+  cambiarZonas: (m: Partial<Record<Exclude<CampoCuadricula, 'paso'>, string>>) => void;
 }) {
+  const f = (v: number) => String(+v.toFixed(4));
+  const nv = (k: CampoCuadricula) => Number(valorCuadricula(k)) || 0;
+  const tamano = (eje: 'ancho' | 'alto') =>
+    !plano ? '' : eje === 'ancho' ? f(plano.ancho - nv('izq') - nv('der')) : f(plano.alto - nv('arriba') - nv('abajo'));
+  // El rectángulo queda centrado: lo que sobra se reparte igual a cada lado.
+  const cambiarTamano = (eje: 'ancho' | 'alto', v: string) => {
+    const t = Number(v);
+    const total = plano ? plano[eje] : 0;
+    if (!plano || !(t > 0) || t > total) return;
+    const m = f((total - t) / 2);
+    const margenes = eje === 'ancho' ? { izq: m, der: m } : { arriba: m, abajo: m };
+    if (cuadricula.enlazada) cambiarZonas(margenes);
+    else setCuadricula((c) => ({ ...c, ...margenes }));
+  };
+  const editada =
+    !cuadricula.enlazada ||
+    !!(cuadricula.paso || cuadricula.izq || cuadricula.der || cuadricula.arriba || cuadricula.abajo);
   return (
     <>
       <div className="flex items-center justify-between gap-3 -mt-2">
@@ -312,9 +371,9 @@ export function EditorCuadricula({
           />
           Agregar cuadrícula al plano
         </label>
-        {cuadricula.activa && !!(cuadricula.paso || cuadricula.lados || cuadricula.arriba || cuadricula.abajo) && (
+        {cuadricula.activa && editada && (
           <button
-            onClick={() => setCuadricula((c) => ({ ...c, paso: '', lados: '', arriba: '', abajo: '' }))}
+            onClick={() => setCuadricula((c) => ({ ...CUADRICULA_INICIAL, activa: c.activa }))}
             className={`text-xs font-bold text-brand-700 hover:underline ${presionable}`}
           >
             Volver a los valores por defecto
@@ -324,29 +383,73 @@ export function EditorCuadricula({
       {cuadricula.activa && (
         <>
           <p className="text-[11px] text-neutral-500 -mt-1">
-            Fondo blanco y cuadros negros dentro de las zonas sin tinta. Cambia las medidas si hace falta.
+            Fondo blanco y cuadros negros de 0.25". El tamaño total de la cuadrícula sale escrito en el plano.
           </p>
           <div className="grid grid-cols-2 gap-3">
-            {(
-              [
-                ['paso', 'Tamaño del cuadro', 'Lado de cada cuadro'],
-                ['lados', 'A los lados', 'Desde cada borde del rollo'],
-                ['arriba', 'Desde arriba', 'Desde el inicio de la repetición'],
-                ['abajo', 'Desde abajo', 'Desde el final de la repetición'],
-              ] as const
-            ).map(([k, etiqueta, ayuda]) => (
-              <div key={k}>
-                <Medida
-                  id={`${pre}-cuadricula-${k}`}
-                  etiqueta={etiqueta}
-                  ayuda={ayuda}
-                  pulg={valorCuadricula(k)}
-                  onPulg={(v) => setCuadricula((c) => ({ ...c, [k]: v }))}
-                  unidad={unidad}
-                />
-              </div>
-            ))}
+            <Medida
+              id={`${pre}-cuadricula-ancho`}
+              etiqueta="Ancho de la cuadrícula"
+              ayuda="Rectángulo total, centrado"
+              pulg={tamano('ancho')}
+              onPulg={(v) => cambiarTamano('ancho', v)}
+              unidad={unidad}
+            />
+            <Medida
+              id={`${pre}-cuadricula-alto`}
+              etiqueta="Alto de la cuadrícula"
+              ayuda="Rectángulo total, centrado"
+              pulg={tamano('alto')}
+              onPulg={(v) => cambiarTamano('alto', v)}
+              unidad={unidad}
+            />
           </div>
+          <label className="flex items-center gap-2 text-sm font-bold text-neutral-800">
+            <input
+              id={`${pre}-cuadricula-enlazada`}
+              type="checkbox"
+              checked={cuadricula.enlazada}
+              onChange={(e) => {
+                const enlazada = e.target.checked;
+                // Al desenlazar, los márgenes arrancan en los de las zonas sin tinta.
+                setCuadricula((c) =>
+                  enlazada
+                    ? { ...c, enlazada, izq: '', der: '', arriba: '', abajo: '' }
+                    : {
+                        ...c,
+                        enlazada,
+                        izq: valorCuadricula('izq'),
+                        der: valorCuadricula('der'),
+                        arriba: valorCuadricula('arriba'),
+                        abajo: valorCuadricula('abajo'),
+                      },
+                );
+              }}
+              className="w-4 h-4 accent-brand-600"
+            />
+            Márgenes enlazados a las zonas sin tinta
+          </label>
+          {cuadricula.enlazada ? (
+            <p data-testid={`${pre}-cuadricula-margenes`} className="text-[11px] text-neutral-500 -mt-1">
+              Llena el espacio entre las zonas sin tinta (arriba {valorCuadricula('arriba')}", abajo{' '}
+              {valorCuadricula('abajo')}", izquierda {valorCuadricula('izq')}", derecha {valorCuadricula('der')}"). Si
+              cambias el tamaño de la cuadrícula, cambian las zonas; si cambias las zonas, cambia la cuadrícula.
+            </p>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              {MARGENES.map(([k, etiqueta]) => (
+                <div key={k}>
+                  <Medida
+                    id={`${pre}-cuadricula-${k}`}
+                    etiqueta={etiqueta}
+                    ayuda="Desde ese borde del plano"
+                    pulg={valorCuadricula(k)}
+                    onPulg={(v) => setCuadricula((c) => ({ ...c, [k]: v }))}
+                    unidad={unidad}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
         </>
       )}
     </>
@@ -359,22 +462,31 @@ export function CargarSolicitud({
   cargada: solicitud,
   error: errorSolicitud,
   onArchivo,
+  etiqueta = 'Cargar solicitud (PDF)',
+  destacado = false,
 }: {
   pre: string;
   leyendo: boolean;
   cargada: boolean;
   error: string | null;
   onArchivo: (f: File) => void;
+  etiqueta?: string;
+  /** Botón principal (relleno) en lugar de borde. */
+  destacado?: boolean;
 }) {
   const cargarSolicitud = onArchivo;
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
         <label
-          className={`inline-flex items-center gap-2 text-sm font-bold px-4 py-2 rounded-full border border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300 cursor-pointer ${presionable} ${leyendoSolicitud ? 'opacity-60 pointer-events-none' : ''}`}
+          className={`inline-flex items-center gap-2 text-sm font-bold px-4 py-2 rounded-full cursor-pointer ${presionable} ${
+            destacado
+              ? 'bg-brand-600 text-white hover:bg-brand-700'
+              : 'border border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300'
+          } ${leyendoSolicitud ? 'opacity-60 pointer-events-none' : ''}`}
         >
           <FileText className="w-4 h-4" />
-          {leyendoSolicitud ? 'Leyendo…' : solicitud ? 'Cargar otra solicitud' : 'Cargar solicitud (PDF)'}
+          {leyendoSolicitud ? 'Leyendo…' : solicitud ? 'Cargar otra solicitud' : etiqueta}
           <input
             id={`${pre}-solicitud`}
             type="file"
@@ -406,17 +518,25 @@ export function FormCajetin({
   cambiar: cambiarCajetin,
   deSolicitud,
   idioma,
+  campos = CAMPOS_TEXTO,
+  colores = true,
+  nota,
 }: {
   pre: string;
   cajetin: DatosCajetin;
   cambiar: (c: CampoCajetin, v: string) => void;
   deSolicitud: Set<CampoCajetin>;
   idioma: Idioma;
+  /** Casillas de texto que se muestran (por defecto, las del Dieline). */
+  campos?: [CampoCajetin, string, string?][];
+  /** Mostrar la lista de colores y anilox (la calculadora la tiene junto a "Colores"). */
+  colores?: boolean;
+  nota?: React.ReactNode;
 }) {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-3">
-        {CAMPOS_TEXTO.map(([c, etiqueta, ph]) => (
+        {campos.map(([c, etiqueta, ph]) => (
           <React.Fragment key={c}>
             <Texto
               id={`${pre}-${c}`}
@@ -444,6 +564,8 @@ export function FormCajetin({
           />
         </div>
       </div>
+      {colores && (
+        <>
       <p className="text-xs font-bold text-neutral-600 pt-1">Colores y anilox</p>
       <div className="grid grid-cols-[auto_minmax(0,1fr)_5rem] gap-x-2 gap-y-1.5 items-center">
         {([1, 2, 3, 4, 5, 6, 7, 8] as const).map((n) => (
@@ -469,10 +591,14 @@ export function FormCajetin({
           </React.Fragment>
         ))}
       </div>
+        </>
+      )}
+      {nota ?? (
       <p className="text-[11px] text-neutral-500">
         Se calculan solos: ancho de material, distancia entre marquillas, manga, repeticiones, bandas y máquina (COMEXI
         F2).
       </p>
+      )}
     </div>
   );
 }
@@ -504,6 +630,45 @@ export function ListaAvisos({
           {x.bloquea ? <AlertTriangle className="w-4 h-4 shrink-0" /> : <Info className="w-4 h-4 shrink-0" />}
           {x.mensaje}
         </p>
+      ))}
+    </div>
+  );
+}
+
+export type ExtremoSinTinta = 'arriba' | 'abajo' | 'izq' | 'der';
+export const EXTREMOS_SIN_TINTA: [ExtremoSinTinta, string][] = [
+  ['arriba', 'Arriba'],
+  ['abajo', 'Abajo'],
+  ['izq', 'Izquierda'],
+  ['der', 'Derecha'],
+];
+
+/** Medida de la zona sin tinta en cada uno de los 4 extremos del plano (0 = sin franja en ese extremo). */
+export function EditorSinTinta({
+  pre,
+  valor,
+  onCambio,
+  unidad,
+}: {
+  pre: string;
+  /** Texto en pulgadas de cada extremo, tal como se muestra. */
+  valor: (e: ExtremoSinTinta) => string;
+  onCambio: (e: ExtremoSinTinta, v: string) => void;
+  unidad: Unidad;
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-3" data-testid={`${pre}-sin-tinta`}>
+      {EXTREMOS_SIN_TINTA.map(([e, nombre]) => (
+        <div key={e}>
+          <Medida
+            id={`${pre}-st-${e}`}
+            etiqueta={nombre}
+            ayuda="0 = sin franja"
+            pulg={valor(e)}
+            onPulg={(v) => onCambio(e, v)}
+            unidad={unidad}
+          />
+        </div>
       ))}
     </div>
   );

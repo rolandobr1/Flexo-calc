@@ -220,6 +220,11 @@ describe('marquilla y franja sin tinta lateral (0.25")', () => {
     expect(marquillaEnFranjaLateral(geo({ x: 0.25 }))).toBe(false);
     expect(marquillaEnFranjaLateral(geo({ x: 0.5, lado: 'der' }))).toBe(false);
   });
+  test('con otra medida en cada lado', () => {
+    expect(marquillaEnFranjaLateral(geo({ x: 0.3 }), 0.5, 0.25)).toBe(true);
+    expect(marquillaEnFranjaLateral(geo({ x: 0 }), 0, 0.25)).toBe(false);
+    expect(marquillaEnFranjaLateral(geo({ x: 0.3, lado: 'der' }), 0.25, 0.375)).toBe(true);
+  });
 });
 
 describe('sin marquillas', () => {

@@ -4,7 +4,7 @@
  */
 import { FRANJA_LATERAL, type Geometria } from './calculo';
 import type { IdEnvase } from './envases';
-import { claseDe, contornoEnvase, siluetaReal } from './siluetas';
+import { claseDe, contornoEnvase, huellaReal, siluetaReal } from './siluetas';
 import type { RectArea } from './areas';
 import { cotaLarga, pulgCorta, TEXTOS, type Idioma } from './textos';
 
@@ -105,11 +105,14 @@ export function rayado(x0: number, y0: number, an: number, al: number, id: strin
   );
 }
 
-/** Capa de la cuadrícula de prueba (fondo blanco y cuadros negros) en un plano de W × H; '' si no cabe. */
-export function svgCuadricula(W: number, H: number, c: Cuadricula | null): string {
+/**
+ * Capa de la cuadrícula de prueba (fondo blanco y cuadros negros) en un plano de W × H; '' si no cabe.
+ * Con `titulo`, una etiqueta con el tamaño total del rectángulo de la cuadrícula a la derecha del plano.
+ */
+export function svgCuadricula(W: number, H: number, c: Cuadricula | null, titulo?: string): string {
   const zx0 = c ? c.lados : 0;
   const zy0 = c ? c.arriba : 0;
-  const zx1 = c ? W - c.lados : 0;
+  const zx1 = c ? W - (c.der ?? c.lados) : 0;
   const zy1 = c ? H - c.abajo : 0;
   if (!c || !(c.paso > 0 && zx1 - zx0 > c.paso && zy1 - zy0 > c.paso)) return '';
   const lineas: string[] = [
@@ -123,20 +126,69 @@ export function svgCuadricula(W: number, H: number, c: Cuadricula | null): strin
     const y = zy0 + k * c.paso;
     lineas.push(linea(zx0, y, zx1, y, '#000000', 0.006));
   }
+  if (titulo) {
+    const TAM = 0.18;
+    const attr = `fill="${NEGRO}" data-etiqueta="cuadricula"`;
+    lineas.push(
+      texto(W + 0.15, H / 2, titulo, TAM, `${attr} font-weight="bold"`),
+      // el rectángulo total que cubre la cuadrícula
+      texto(W + 0.15, H / 2 + TAM * 1.4, `${pulgCorta(zx1 - zx0)} × ${pulgCorta(zy1 - zy0)}`, TAM, attr),
+    );
+  }
   return `<g id="cuadricula">${lineas.join('')}</g><!--/cuadricula-->`;
 }
 
 /** Cuadrícula de prueba: tamaño del cuadro y distancia de la zona a cada borde del plano (pulgadas). */
 export interface Cuadricula {
   paso: number;
+  /** Margen izquierdo (y derecho, si no se da `der`). */
   lados: number;
+  /** Margen derecho; sin dar = el mismo que `lados`. */
+  der?: number;
   arriba: number;
   abajo: number;
 }
 
+/** Zonas sin tinta: ancho de la franja de cada extremo del plano (pulgadas; 0 = sin franja). */
+export interface SinTinta {
+  arriba: number;
+  abajo: number;
+  izq: number;
+  der: number;
+}
+
+/** Del dieline: el solapado arriba y abajo y 0.25" en cada borde del rollo. */
+export function sinTintaPorDefecto(geo: Geometria): SinTinta {
+  return { arriba: geo.solapado, abajo: geo.solapado, izq: FRANJA_LATERAL, der: FRANJA_LATERAL };
+}
+
+/**
+ * Etiqueta con la medida de una franja sin tinta: en las de arriba y abajo, "Non-printable area · 2.0”" centrado;
+ * en las de los lados, la medida a lo largo de la franja.
+ */
+export function etiquetaSinTinta(
+  extremo: keyof SinTinta,
+  x: number,
+  y: number,
+  ancho: number,
+  alto: number,
+  medida: number,
+  textoZona: string,
+): string {
+  const attr = `data-sin-tinta="${extremo}" fill="${NEGRO}" text-anchor="middle"`;
+  if (extremo === 'arriba' || extremo === 'abajo') {
+    const tam = Math.min(0.5, alto * 0.6, ancho * 0.06);
+    return texto(x + ancho / 2, y + alto / 2 + tam * 0.35, `${textoZona} · ${pulgCorta(medida)}`, tam, attr);
+  }
+  const tam = Math.min(0.2, ancho * 0.7);
+  const cx = x + ancho / 2 + tam * 0.35;
+  const cy = y + alto / 2;
+  return texto(cx, cy, pulgCorta(medida), tam, `${attr} transform="rotate(-90 ${n(cx)} ${n(cy)})"`);
+}
+
 /** Por defecto: cuadros de 0.25" dentro de las zonas sin tinta (franjas de los bordes y solapado arriba y abajo). */
-export function cuadriculaPorDefecto(geo: Geometria): Cuadricula {
-  return { paso: 0.25, lados: FRANJA_LATERAL, arriba: geo.solapado, abajo: geo.solapado };
+export function cuadriculaPorDefecto(geo: Geometria, sinTinta: SinTinta = sinTintaPorDefecto(geo)): Cuadricula {
+  return { paso: 0.25, lados: sinTinta.izq, der: sinTinta.der, arriba: sinTinta.arriba, abajo: sinTinta.abajo };
 }
 
 export function svgPlano(
@@ -151,8 +203,16 @@ export function svgPlano(
   forma: string | null = null,
   /** Cuadrícula de prueba; null = sin cuadrícula. */
   cuadricula: Cuadricula | null = null,
+  /** Zonas sin tinta de cada extremo; null = las de siempre (solapado arriba y abajo, 0.25" a los lados). */
+  sinTinta: SinTinta | null = null,
 ): { svg: string; ancho: number; alto: number } {
-  const huella = claseDe(forma) === 'galon' ? huellaCuadrada : circulo;
+  // Galones cuadrados: la base de su dibujo; si no tiene, un cuadrado redondeado. Los demás: círculos.
+  const huella = (cx: number, cy: number, r: number) => {
+    const base = huellaReal(forma, cx, cy, r, n);
+    if (base)
+      return `<path data-pieza="huella" d="${base}" fill="#ffffff" fill-opacity="0.35" stroke="${NEGRO}" stroke-width="0.01"/>`;
+    return claseDe(forma) === 'galon' ? huellaCuadrada(cx, cy, r) : circulo(cx, cy, r);
+  };
   const T = TEXTOS[idioma];
   const W = geo.ancho;
   const H = geo.repeticion;
@@ -217,44 +277,44 @@ export function svgPlano(
     `</g><!--/dibujo-->`;
 
   // ---- Cuadrícula de prueba: fondo blanco y líneas negras dentro de las zonas sin tinta ----
-  const cuadriculaG = svgCuadricula(W, H, cuadricula);
+  const cuadriculaG = svgCuadricula(W, H, cuadricula, T.cuadricula);
 
-  // ---- Sin tinta (solapado de cada extremo) ----
-  const s = geo.solapado;
+  // ---- Sin tinta: una franja rayada en cada extremo, con su medida escrita ----
+  const st = sinTinta ?? sinTintaPorDefecto(geo);
   const diagonales = rayado;
-  const franja = (y: number, id: string) =>
-    diagonales(0, y, W, s, id) +
-    texto(
-      W / 2,
-      y + s / 2 + 0.17,
-      T.sinTinta,
-      Math.min(0.5, s * 0.25, W * 0.06),
-      `fill="${NEGRO}" text-anchor="middle"`,
-    );
-  // Franjas sin tinta en los bordes del rollo, de arriba abajo, dentro del lateral.
-  const L = FRANJA_LATERAL;
-  const laterales = diagonales(0, 0, L, H, 'dl-franja-izq') + diagonales(W - L, 0, L, H, 'dl-franja-der');
-  const sinTinta = `<g id="sin-tinta">${s > 0 ? franja(0, 'dl-franja-arriba') + franja(H - s, 'dl-franja-abajo') : ''}${laterales}</g><!--/sin-tinta-->`;
+  const franjas: [keyof SinTinta, number, number, number, number][] = [
+    ['arriba', 0, 0, W, st.arriba],
+    ['abajo', 0, H - st.abajo, W, st.abajo],
+    ['izq', 0, 0, st.izq, H],
+    ['der', W - st.der, 0, st.der, H],
+  ];
+  const sinTintaG =
+    `<g id="sin-tinta">` +
+    franjas
+      .filter(([e]) => st[e] > 0)
+      .map(
+        ([e, x, y, w, h]) =>
+          diagonales(x, y, w, h, `dl-franja-${e}`) + etiquetaSinTinta(e, x, y, w, h, st[e], T.sinTinta),
+      )
+      .join('') +
+    `</g><!--/sin-tinta-->`;
 
   // ---- Marquillas ----
   const mq = geo.marquillas;
-  // X se muestra desde el borde más cercano (izquierdo o derecho), igual que se escribe.
-  const distanciaX = mq.length ? Math.min(mq[0].x, W - mq[0].x - mq[0].ancho) : 0;
-  const textoY = !mq.length
-    ? ''
-    : geo.alineacionMarquilla === 'centro'
-      ? T.centrada
-      : geo.alineacionMarquilla === 'inferior'
-        ? `Y ${pulgCorta(H - mq[0].y - mq[0].alto)} ${T.desdeAbajo}`
-        : `Y ${pulgCorta(mq[0].y)}`;
+  // Etiqueta en dos renglones cortos (solo ancho y alto), para que quepa en el margen derecho de la hoja.
+  const TAM_MQ = 0.18;
   const etiquetaMq = mq.length
-    ? texto(
-        W + 0.15,
-        mq[0].y + mq[0].alto,
-        `${T.marquilla} ${pulgCorta(mq[0].ancho)} × ${pulgCorta(mq[0].alto)} · X ${pulgCorta(distanciaX)} · ${textoY}`,
-        0.18,
-        `fill="${NEGRO}"`,
-      )
+    ? [`${T.marquilla} · ${T.ancho} ${pulgCorta(mq[0].ancho)}`, `${T.alto} ${pulgCorta(mq[0].alto)}`]
+        .map((t, i) =>
+          texto(
+            W + 0.15,
+            mq[0].y + mq[0].alto + i * TAM_MQ * 1.4,
+            t,
+            TAM_MQ,
+            `fill="${NEGRO}" data-etiqueta="marquilla"`,
+          ),
+        )
+        .join('')
     : '';
   const marquillas =
     `<g id="marquillas">` +
@@ -274,10 +334,8 @@ export function svgPlano(
   }
   cotas.push(cotaVertical(-2.0, 0, H, `${T.distancia} ${cotaLarga(H)}`, NEGRO, 0.32));
   for (const c of geo.caras) cotas.push(cotaVertical(-1.0, c.y0, c.y0 + c.alto, pulgCorta(c.alto), NEGRO, 0.2));
-  if (s > 0) {
-    cotas.push(cotaVertical(-0.35, 0, s, pulgCorta(s), MAGENTA, 0.18));
-    cotas.push(cotaVertical(-0.35, H - s, H, pulgCorta(s), MAGENTA, 0.18));
-  }
+  if (st.arriba > 0) cotas.push(cotaVertical(-0.35, 0, st.arriba, pulgCorta(st.arriba), MAGENTA, 0.18));
+  if (st.abajo > 0) cotas.push(cotaVertical(-0.35, H - st.abajo, H, pulgCorta(st.abajo), MAGENTA, 0.18));
   const cotasG = `<g id="cotas">${cotas.join('')}</g><!--/cotas-->`;
 
   // ---- Áreas críticas de impresión (rectángulo blanco, contorno magenta, nombre y medida) ----
@@ -309,14 +367,17 @@ export function svgPlano(
   const defs =
     `<defs>` +
     `<clipPath id="dl-clip"><rect x="0" y="0" width="${n(W)}" height="${n(H)}"/></clipPath>` +
-    `<clipPath id="dl-franja-arriba"><rect x="0" y="0" width="${n(W)}" height="${n(s)}"/></clipPath>` +
-    `<clipPath id="dl-franja-abajo"><rect x="0" y="${n(H - s)}" width="${n(W)}" height="${n(s)}"/></clipPath>` +
-    `<clipPath id="dl-franja-izq"><rect x="0" y="0" width="${n(FRANJA_LATERAL)}" height="${n(H)}"/></clipPath>` +
-    `<clipPath id="dl-franja-der"><rect x="${n(W - FRANJA_LATERAL)}" y="0" width="${n(FRANJA_LATERAL)}" height="${n(H)}"/></clipPath>` +
+    franjas
+      .filter(([e]) => st[e] > 0)
+      .map(
+        ([e, x, y, w, h]) =>
+          `<clipPath id="dl-franja-${e}"><rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"/></clipPath>`,
+      )
+      .join('') +
     `</defs>`;
 
   return {
-    svg: `<g transform="translate(${n(OX)} ${n(OY)})">${defs}${dibujo}${cuadriculaG}${areasG}${sinTinta}${marquillas}${cotasG}</g>`,
+    svg: `<g transform="translate(${n(OX)} ${n(OY)})">${defs}${dibujo}${cuadriculaG}${areasG}${sinTintaG}${marquillas}${cotasG}</g>`,
     ancho: OX + W + MARGEN_DER,
     alto: OY + H + MARGEN_ABA,
   };

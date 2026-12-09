@@ -8,14 +8,21 @@ import { alternativas, calcularConfiguraciones, validarEntrada } from '../lib/co
 import { largoEnPlancha } from '../lib/funda';
 import { MARGEN_PLANCHA, type MedicionArte } from '../lib/medicion';
 import type { DatosFunda } from './PasoFunda';
+import DescargarPlano from './DescargarPlano';
+import type { DatosCajetin } from '../lib/dieline/cajetin';
+import { datosCajetinCalculadora } from '../lib/planoFunda';
 
 interface Props {
   datos: DatosFunda;
   medicion: MedicionArte | null;
   onIrFunda: () => void;
+  /** Datos del plano escritos o traídos de la solicitud. */
+  cajetin: DatosCajetin;
+  /** Plano de la funda para la hoja (null si no hay arte). */
+  plano: () => { svg: string; ancho: number; alto: number } | null;
 }
 
-export default function PasoResultados({ datos, medicion, onIrFunda }: Props) {
+export default function PasoResultados({ datos, medicion, onIrFunda, cajetin, plano }: Props) {
   const calculo = useMemo(() => {
     const entrada = {
       ancho: parseFloat(datos.medidaManga),
@@ -113,6 +120,8 @@ export default function PasoResultados({ datos, medicion, onIrFunda }: Props) {
                   <Dato etiqueta="Unidades por vuelta" valor={String(bestOption.bands * bestOption.reps)} />
                 </div>
               </div>
+
+              <DescargarPlano cajetin={datosCajetinCalculadora(datos, cajetin, bestOption)} plano={plano} onEditarDatos={onIrFunda} />
 
         {/* Comparison Table */}
               <section className="space-y-4">

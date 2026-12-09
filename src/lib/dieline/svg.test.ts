@@ -74,12 +74,6 @@ describe('svgPlano', () => {
     expect((d.match(/data-pieza="lata"/g) ?? []).length).toBe(6);
   });
 
-  test('etiqueta de la marquilla con tamaño, X e Y', () => {
-    const e = { ...entrada, marquilla: { ...entrada.marquilla, x: 0.125, altura: 3 } };
-    expect(grupo(plano(e).svg, 'marquillas')).toContain('MARQUILLA 0.25” × 0.5” · X 0.125” · Y 3.0”');
-    expect(grupo(plano(e, 'en').svg, 'marquillas')).toContain('EYE MARK 0.25” × 0.5” · X 0.125” · Y 3.0”');
-  });
-
   test('2 marquillas cuando la cantidad es 2', () => {
     const m = grupo(plano({ ...entrada, marquilla: { ...entrada.marquilla, cantidad: 2 } }).svg, 'marquillas');
     expect((m.match(/<rect/g) ?? []).length).toBe(2);
@@ -128,14 +122,56 @@ describe('franjas sin tinta laterales', () => {
   });
 });
 
-describe('etiqueta según la alineación', () => {
+describe('zonas sin tinta: medida editable en cada extremo, escrita en el plano', () => {
+  const geo = calcularDieline(entrada).geo!;
+  const con = (st: object | null) =>
+    svgPlano(geo, entrada.diametro, entrada.alto, entrada.columnas, entrada.filas, 'es', [], null, null, st as never)
+      .svg;
+  test('cada extremo con su propia medida', () => {
+    const svg = con({ arriba: 1.5, abajo: 1, izq: 0.375, der: 0.5 });
+    expect(svg).toContain('<clipPath id="dl-franja-arriba"><rect x="0" y="0" width="9.75" height="1.5"/></clipPath>');
+    expect(svg).toContain('<clipPath id="dl-franja-abajo"><rect x="0" y="21.875" width="9.75" height="1"/></clipPath>');
+    expect(svg).toContain('<clipPath id="dl-franja-izq"><rect x="0" y="0" width="0.375" height="22.875"/></clipPath>');
+    expect(svg).toContain('<clipPath id="dl-franja-der"><rect x="9.25" y="0" width="0.5" height="22.875"/></clipPath>');
+  });
+  test('la medida escrita en los 4 extremos', () => {
+    const st = grupo(con({ arriba: 1.5, abajo: 1, izq: 0.375, der: 0.5 }), 'sin-tinta');
+    const etiqueta = (e: string) => st.match(new RegExp(`data-sin-tinta="${e}"[^>]*>([^<]+)<`))?.[1];
+    expect(etiqueta('arriba')).toBe('Non-printable area · 1.5”');
+    expect(etiqueta('abajo')).toBe('Non-printable area · 1.0”');
+    expect(etiqueta('izq')).toBe('0.375”');
+    expect(etiqueta('der')).toBe('0.5”');
+  });
+  test('sin medidas propias: el solapado arriba y abajo, 0.25" a los lados, también escritos', () => {
+    const st = grupo(con(null), 'sin-tinta');
+    expect(st).toContain('Non-printable area · 2.0”');
+    expect(st.match(/data-sin-tinta="(izq|der)"[^>]*>0\.25”</g)).toHaveLength(2);
+  });
+  test('en 0 no se dibuja esa franja', () => {
+    const svg = con({ arriba: 2, abajo: 2, izq: 0, der: 0.25 });
+    expect(grupo(svg, 'sin-tinta')).not.toContain('dl-franja-izq');
+    expect(grupo(svg, 'sin-tinta')).not.toContain('data-sin-tinta="izq"');
+  });
+});
+
+describe('etiqueta de la marquilla: dos renglones con ancho y alto, sin salirse de la hoja', () => {
   const con = (m: object, idioma: 'es' | 'en' = 'es') =>
     grupo(plano({ ...entrada, marquilla: { ...entrada.marquilla, ...m } }, idioma).svg, 'marquillas');
-  test('centrada / desde abajo', () => {
-    expect(con({ alineacion: 'centro' })).toContain('MARQUILLA 0.25” × 0.5” · X 0.0” · centrada');
-    expect(con({ alineacion: 'centro' }, 'en')).toContain('EYE MARK 0.25” × 0.5” · X 0.0” · centered');
-    expect(con({ alineacion: 'inferior', altura: 1 })).toContain('· X 0.0” · Y 1.0” desde abajo');
-    expect(con({ alineacion: 'inferior', altura: 1 }, 'en')).toContain('· X 0.0” · Y 1.0” from bottom');
+  const lineas = (g: string) => [...g.matchAll(/data-etiqueta="marquilla"[^>]*>([^<]+)</g)].map((m) => m[1]);
+  test('solo ancho y alto', () => {
+    expect(lineas(con({ alineacion: 'centro' }))).toEqual(['MARQUILLA · ANCHO 0.25”', 'ALTO 0.5”']);
+    expect(lineas(con({ alineacion: 'inferior', altura: 1 }, 'en'))).toEqual(['EYE MARK · WIDTH 0.25”', 'HEIGHT 0.5”']);
+  });
+  test('cabe en el margen derecho de la hoja', () => {
+    const p = plano(entrada);
+    const g = grupo(p.svg, 'marquillas');
+    for (const m of g.matchAll(
+      /<text x="([^"]+)"[^>]*font-size="([^"]+)"[^>]*data-etiqueta="marquilla"[^>]*>([^<]+)</g,
+    )) {
+      const [x, tam, t] = [Number(m[1]), Number(m[2]), m[3]];
+      // ancho aproximado del texto: 0.6 × tamaño por letra; el plano empieza en OX = 2.5 dentro del fragmento
+      expect(2.5 + x + t.length * tam * 0.6).toBeLessThanOrEqual(p.ancho);
+    }
   });
 });
 
@@ -322,7 +358,41 @@ describe('cuadrícula de prueba', () => {
   // Por defecto: dentro de las zonas sin tinta (0.25" a los lados, el solapado arriba y abajo), cada 0.25".
   const porDefecto = cuadriculaPorDefecto(geo);
   test('por defecto: cuadros de 0.25" entre las zonas sin tinta', () => {
-    expect(porDefecto).toEqual({ paso: 0.25, lados: 0.25, arriba: geo.solapado, abajo: geo.solapado });
+    expect(porDefecto).toEqual({ paso: 0.25, lados: 0.25, der: 0.25, arriba: geo.solapado, abajo: geo.solapado });
+  });
+  test('enlazada a las zonas sin tinta: sus márgenes son los de cada extremo', () => {
+    expect(cuadriculaPorDefecto(geo, { arriba: 1.5, abajo: 1, izq: 0.375, der: 0.5 })).toEqual({
+      paso: 0.25,
+      lados: 0.375,
+      der: 0.5,
+      arriba: 1.5,
+      abajo: 1,
+    });
+  });
+  test('margen derecho propio', () => {
+    const g = grupo(conCuadricula({ paso: 0.25, lados: 0.25, der: 0.75, arriba: 2, abajo: 2 }), 'cuadricula');
+    const fondo = g.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" fill="#ffffff"/)!;
+    expect(fondo.slice(1).map(Number)).toEqual([0.25, 2, geo.ancho - 1, geo.repeticion - 4]);
+  });
+  test('etiqueta con el tamaño total del rectángulo de la cuadrícula, fuera del plano a la derecha', () => {
+    // zona 0.25 → 9.5 (ancho 9.25) y 2 → 20.875 (alto 18.875), aunque el cuadro sea de 0.5"
+    const g = grupo(conCuadricula({ ...porDefecto, paso: 0.5 }), 'cuadricula');
+    const lineas = [...g.matchAll(/data-etiqueta="cuadricula"[^>]*>([^<]+)</g)].map((m) => m[1]);
+    expect(lineas).toEqual(['CUADRÍCULA', '9.25” × 18.875”']);
+    const xs = [...g.matchAll(/<text x="([^"]+)"[^>]*data-etiqueta="cuadricula"/g)].map((m) => Number(m[1]));
+    for (const x of xs) expect(x).toBeGreaterThan(geo.ancho);
+    const en = svgPlano(
+      geo,
+      entrada.diametro,
+      entrada.alto,
+      entrada.columnas,
+      entrada.filas,
+      'en',
+      [],
+      null,
+      porDefecto,
+    ).svg;
+    expect(en).toContain('>TEST GRID<');
   });
   test('sin cuadrícula: no hay capa', () => {
     expect(plano(entrada).svg).not.toContain('id="cuadricula"');
@@ -375,13 +445,18 @@ describe('galón cuadrado: huellas cuadradas en tapas y fondo', () => {
     );
     // solo los círculos de las tapas vistas desde arriba; las huellas son cuadradas
     expect((svg.match(/<circle(?! data-pieza="tapa")/g) ?? []).length).toBe(0);
-    const huellas = [
-      ...svg.matchAll(
-        /<rect data-pieza="huella" x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" rx="([^"]+)"/g,
-      ),
-    ];
+    // la base del dibujo del galón (cuadrado de esquinas redondeadas), del tamaño del diámetro
+    const huellas = [...svg.matchAll(/<path data-pieza="huella" d="([^"]+)"/g)].map((m) => {
+      const v = m[1].match(/-?\d*\.?\d+/g)!.map(Number);
+      const xs = v.filter((_, k) => k % 2 === 0);
+      const ys = v.filter((_, k) => k % 2 === 1);
+      return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
+    });
     expect(huellas).toHaveLength((grupo(plano(entrada).svg, 'dibujo').match(/<circle/g) ?? []).length);
-    for (const h of huellas) expect([Number(h[3]), Number(h[4])]).toEqual([entrada.diametro, entrada.diametro]);
+    for (const [w, h] of huellas) {
+      expect(w).toBeCloseTo(entrada.diametro, 2);
+      expect(h).toBeCloseTo(entrada.diametro, 2);
+    }
   });
   test('galón redondo sigue con círculos', () => {
     const svg = svgPlano(
@@ -411,13 +486,15 @@ describe('botellas: la línea del doblez marca donde termina la botella', () => 
   test('las siluetas llenan su costado: la tapa termina justo en el doblez', () => {
     const sup = cajas.filter((l) => l.arriba < c1.y0 + c1.alto);
     expect(sup).toHaveLength(3);
+    // La tapa, exacta en el doblez. La base: a menos de 0.005" (los puntos de control de la base de pétalos
+    // del dibujo quedan un poco por fuera de la línea).
     for (const l of sup) {
-      expect(l.arriba).toBeCloseTo(c1.y0, 6);
+      expect(l.arriba).toBeCloseTo(c1.y0, 2);
       expect(l.abajo).toBeCloseTo(centro.y0, 6);
     }
     for (const l of cajas.filter((l) => l.arriba >= centro.y0 + centro.alto - 1e-6)) {
       expect(l.arriba).toBeCloseTo(c2.y0, 6);
-      expect(l.abajo).toBeCloseTo(t2.y0, 6);
+      expect(l.abajo).toBeCloseTo(t2.y0, 2);
     }
   });
   test('en la cara de arriba: círculo de la tapa tangente al doblez y el del cuerpo pasa al costado', () => {

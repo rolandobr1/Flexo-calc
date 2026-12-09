@@ -4,6 +4,8 @@ import { presionable } from './BarraNavegacion';
 import { bandasSugeridas, largoEnPlancha, type LargoEs } from '../lib/funda';
 import { mostrarMedida, type Unidad } from '../lib/unidades';
 import { Campo, Segmentado, useTextoEnUnidad } from './Campos';
+import { NombresColores } from './DatosPlano';
+import type { CampoCajetin, DatosCajetin } from '../lib/dieline/cajetin';
 
 export interface DatosFunda {
   tipo: 'funda' | 'rollo';
@@ -16,6 +18,8 @@ export interface DatosFunda {
   largoEs: LargoEs;
   /** Fundas: el dorso lleva impresión. */
   dorsoImpreso: boolean;
+  /** Fundas (bolsa): fuelle de cada cara junto al doblez, incluido en el largo. Vacío = sin fuelle. */
+  fuelle: string;
 }
 
 interface Props {
@@ -26,11 +30,16 @@ interface Props {
   /** Unidad en que se escriben las medidas (la app guarda siempre pulgadas). */
   unidad: Unidad;
   onUnidad: (u: Unidad) => void;
+  /** Datos del cajetín: aquí se escriben los nombres (y muestras) de los colores. */
+  cajetin: DatosCajetin;
+  onCajetin: (c: keyof DatosCajetin, v: string) => void;
+  deSolicitud: Set<CampoCajetin>;
 }
 
-export default function PasoFunda({ datos, onCambio, onLargo, error, unidad, onUnidad }: Props) {
+export default function PasoFunda({ datos, onCambio, onLargo, error, unidad, onUnidad, cajetin, onCajetin, deSolicitud }: Props) {
   const [txtManga, setTxtManga] = useTextoEnUnidad(datos.medidaManga, unidad, (v) => onCambio({ medidaManga: v }));
   const [txtLargo, setTxtLargo] = useTextoEnUnidad(datos.largo, unidad, onLargo);
+  const [txtFuelle, setTxtFuelle] = useTextoEnUnidad(datos.fuelle, unidad, (v) => onCambio({ fuelle: v }));
   const med = (pulg: number, dec = 3) => mostrarMedida(pulg, unidad, dec);
   const enMm = unidad === 'mm';
   const manga = mangaMasCercana(parseFloat(datos.medidaManga), datos.tipo);
@@ -146,6 +155,7 @@ export default function PasoFunda({ datos, onCambio, onLargo, error, unidad, onU
               onChange={(v) => onCambio({ colores: v })}
             />
           </div>
+          <NombresColores n={parseInt(datos.colores) || 0} cajetin={cajetin} cambiar={onCajetin} deSolicitud={deSolicitud} />
         </div>
 
         {datos.tipo === 'funda' && (
@@ -181,6 +191,19 @@ export default function PasoFunda({ datos, onCambio, onLargo, error, unidad, onU
                 valor={datos.dorsoImpreso}
                 onCambio={(v) => onCambio({ dorsoImpreso: v })}
                 nota="Se usa cuando el arte muestra solo el frente: la impresión se repite en el dorso."
+              />
+            )}
+            {datos.largoEs === 'bolsa' && (
+              <Campo
+                id="fuelle"
+                etiqueta="Fuelle (opcional)"
+                ayuda="Parte del largo de cada cara, junto al doblez del centro. No cambia el largo."
+                unidad={unidad}
+                step={enMm ? '0.01' : '0.001'}
+                min="0"
+                placeholder={enMm ? 'Ej. 63.5' : 'Ej. 2.5'}
+                value={txtFuelle}
+                onChange={setTxtFuelle}
               />
             )}
           </div>

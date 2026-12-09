@@ -25,7 +25,6 @@ import {
   type Acomodo,
   type Aviso,
   type Marquilla,
-  FRANJA_LATERAL,
   marquillaEnFranjaLateral,
 } from '../../lib/dieline/calculo';
 import {
@@ -35,8 +34,15 @@ import {
   siguienteDesarrollo,
   type OpcionManga,
 } from '../../lib/dieline/manga';
-import { claseDe, radioTapa } from '../../lib/dieline/siluetas';
-import { cuadriculaPorDefecto, svgPlano, svgHoja, type Cuadricula } from '../../lib/dieline/svg';
+import { claseDe, radioTapaDe } from '../../lib/dieline/siluetas';
+import {
+  cuadriculaPorDefecto,
+  sinTintaPorDefecto,
+  svgPlano,
+  svgHoja,
+  type Cuadricula,
+  type SinTinta,
+} from '../../lib/dieline/svg';
 import {
   areasPropuestas,
   rectsAreas,
@@ -52,12 +58,12 @@ import { textosDeSolicitud } from '../../services/leerSolicitudPdf';
 import {
   CLAVE_REALIZADO,
   CargarSolicitud,
-  Dato,
+  CUADRICULA_INICIAL,
   EditorCuadricula,
   EditorMarquilla,
+  EditorSinTinta,
   FormCajetin,
   MARQUILLA_INICIAL,
-  MM,
   Medida,
   NOMBRE_CAMPO,
   Seccion,
@@ -65,6 +71,9 @@ import {
   hoy,
   leer,
   num,
+  valorDeCuadricula,
+  type ExtremoSinTinta,
+  type CampoCuadricula,
   type FormCuadricula,
   type FormMarquilla,
 } from './comunes';
@@ -128,12 +137,13 @@ export default function PantallaDieline({
   const [mq, setMq] = useState<FormMarquilla>(MARQUILLA_INICIAL);
   const [mangaElegida, setMangaElegida] = useState<string | null>(null);
   /** Cuadrícula de prueba; los campos vacíos usan los valores por defecto (cuadriculaPorDefecto). */
-  const [cuadricula, setCuadricula] = useState<FormCuadricula>({
-    activa: false,
-    paso: '',
-    lados: '',
+  const [cuadricula, setCuadricula] = useState<FormCuadricula>(CUADRICULA_INICIAL);
+  /** Zonas sin tinta de cada extremo; vacío = la de siempre (solapado arriba y abajo, 0.25" a los lados). */
+  const [sinTintaTxt, setSinTintaTxt] = useState<Record<ExtremoSinTinta, string>>({
     arriba: '',
     abajo: '',
+    izq: '',
+    der: '',
   });
   const [cajetin, setCajetin] = useState<DatosCajetin>(() => ({
     fecha: hoy(),
@@ -262,7 +272,7 @@ export default function PantallaDieline({
   const fil = Math.round(num(filas));
   const s = num(solapado);
   // Botellas y galones: la cara de arriba termina en la tapa (radio de la tapa del dibujo del envase).
-  const rTapa = d > 0 && a > 0 ? radioTapa(claseDe(forma ?? (tipoEnvase || null)), d, a) : null;
+  const rTapa = d > 0 && a > 0 ? radioTapaDe(forma ?? (tipoEnvase || null), d, a) : null;
   const largo = paqueteLargo(a, d, fil, cols, acomodo, entraTapa(d, rTapa ?? undefined));
   const mangas = useMemo(
     () => (Number.isFinite(largo) && largo > 0 && Number.isFinite(s) ? opcionesManga(largo, s) : null),
@@ -312,6 +322,19 @@ export default function PantallaDieline({
     marquilla,
     radioTapa: rTapa ?? undefined,
   });
+  // Zonas sin tinta: las escritas por el usuario; las vacías, las de siempre.
+  const sinTintaDef = geo ? sinTintaPorDefecto(geo) : null;
+  const valorSinTinta = (e: ExtremoSinTinta) =>
+    sinTintaTxt[e] !== '' ? sinTintaTxt[e] : sinTintaDef ? String(+sinTintaDef[e].toFixed(4)) : '';
+  const sinTinta: SinTinta | null = sinTintaDef
+    ? {
+        arriba: num(valorSinTinta('arriba')) || 0,
+        abajo: num(valorSinTinta('abajo')) || 0,
+        izq: num(valorSinTinta('izq')) || 0,
+        der: num(valorSinTinta('der')) || 0,
+      }
+    : null;
+  const sinTintaEditada = Object.values(sinTintaTxt).some((v) => v !== '');
   // Sin manga la repetición no existe: el "faltan medidas" del cálculo vendría de eso, no del usuario.
   // ① completo: medidas del envase y del paquete escritas y una manga posible.
   const lateralListo = anchoFijo.activo ? (anchoCliente ?? NaN) > 0 : num(lateral) >= 0;
@@ -374,11 +397,11 @@ export default function PantallaDieline({
       mensaje: `Ninguna manga deja un solapado de ${pulgCorta(2 * s - 1)}–${pulgCorta(2 * s)}: se usa la más cercana (${pulgCorta(manga.solapadoTotal)}).`,
     });
   }
-  if (camposLlenos && geo && marquillaEnFranjaLateral(geo)) {
+  if (camposLlenos && geo && sinTinta && marquillaEnFranjaLateral(geo, sinTinta.izq, sinTinta.der)) {
     avisos.push({
       codigo: 'marquilla-franja',
       bloquea: false,
-      mensaje: `La marquilla cae en la franja sin tinta del borde (${pulgCorta(FRANJA_LATERAL)}): ponla a X ${pulgCorta(FRANJA_LATERAL)} o más.`,
+      mensaje: `La marquilla cae en la franja sin tinta del borde (izquierda ${pulgCorta(sinTinta.izq)}, derecha ${pulgCorta(sinTinta.der)}): aléjala más del borde.`,
     });
   }
   const areasQueNoCaben = [...new Set(rectsDeAreas.filter((r) => !r.cabe).map((r) => r.nombre))];
@@ -389,14 +412,14 @@ export default function PantallaDieline({
       mensaje: `No cabe en su cara: ${areasQueNoCaben.join(', ')}.`,
     });
   }
-  const cuadriculaDef = geo ? cuadriculaPorDefecto(geo) : null;
-  const valorCuadricula = (k: 'paso' | 'lados' | 'arriba' | 'abajo') =>
-    cuadricula[k] !== '' ? cuadricula[k] : cuadriculaDef ? String(+cuadriculaDef[k].toFixed(4)) : '';
+  const cuadriculaDef = geo ? cuadriculaPorDefecto(geo, sinTinta ?? undefined) : null;
+  const valorCuadricula = (k: CampoCuadricula) => valorDeCuadricula(cuadricula, k, cuadriculaDef);
   const cuadriculaFinal: Cuadricula | null =
     cuadricula.activa && cuadriculaDef
       ? {
           paso: num(valorCuadricula('paso')),
-          lados: num(valorCuadricula('lados')),
+          lados: num(valorCuadricula('izq')),
+          der: num(valorCuadricula('der')),
           arriba: num(valorCuadricula('arriba')),
           abajo: num(valorCuadricula('abajo')),
         }
@@ -441,6 +464,7 @@ export default function PantallaDieline({
     // Sin envase de catálogo se dibuja una lata o una botella genérica según el tipo.
     forma: forma ?? (tipoEnvase || null),
     cuadricula: cuadriculaFinal ? JSON.stringify(cuadriculaFinal) : '',
+    sinTinta: sinTinta ? JSON.stringify(sinTinta) : '',
     datosCajetin: JSON.stringify(datosCajetin),
   });
   const hoja = useMemo(() => {
@@ -456,6 +480,7 @@ export default function PantallaDieline({
       JSON.parse(e.areas) as RectArea[],
       e.forma,
       e.cuadricula ? (JSON.parse(e.cuadricula) as Cuadricula) : null,
+      e.sinTinta ? (JSON.parse(e.sinTinta) as SinTinta) : null,
     );
     return svgHoja(plano, svgCajetin(JSON.parse(e.datosCajetin) as DatosCajetin, e.idioma));
   }, [entradaHoja]);
@@ -493,8 +518,6 @@ export default function PantallaDieline({
     }
   };
 
-  const enMm = (v: number) => (unidad === 'mm' ? ` (${+(v * MM).toFixed(2)} mm)` : '');
-
   const indice = PESTANAS.findIndex((x) => x.id === pestana);
   const pasos: InfoPaso<IdPestana>[] = PESTANAS.map((x) => ({
     id: x.id,
@@ -517,34 +540,6 @@ export default function PantallaDieline({
               ? (bloqueo?.mensaje ?? 'Completa las medidas para ver el plano.')
               : 'Elige el envase y el paquete para ver el plano'}
           </div>
-        )}
-      </div>
-      <div
-        data-testid="dl-resumen"
-        className="bg-white rounded-3xl border border-neutral-200 p-5 grid grid-cols-2 gap-x-4 gap-y-3 text-sm"
-      >
-        {geo && manga ? (
-          <>
-            <Dato titulo="Ancho de rollo" valor={`${pulgCorta(geo.ancho)}${enMm(geo.ancho)}`} />
-            <Dato titulo="Repetición" valor={`${pulgCorta(geo.repeticion)}${enMm(geo.repeticion)}`} />
-            <Dato titulo="Manga" valor={`${manga.manga} · ${manga.reps} rep`} />
-            <Dato titulo="Solapado real" valor={pulgCorta(manga.solapadoTotal)} />
-            <Dato titulo="Acomodo" valor={geo.acomodo === 'nested' ? 'Nested' : 'Normal'} />
-            <div className="col-span-2">
-              <Dato
-                titulo="Caras (de arriba hacia abajo)"
-                valor={geo.caras.map((c) => pulgCorta(c.alto)).join(' · ')}
-              />
-            </div>
-            <div className="col-span-2">
-              <Dato
-                titulo="A lo ancho"
-                valor={`${pulgCorta(geo.lateral)} · ${pulgCorta(geo.paqueteAncho)} · ${pulgCorta(geo.lateral)}`}
-              />
-            </div>
-          </>
-        ) : (
-          <p className="col-span-2 text-neutral-400 text-xs">Sin plano todavía.</p>
         )}
       </div>
       <div data-testid="dl-avisos" className="space-y-2" aria-live="polite">
@@ -604,37 +599,9 @@ export default function PantallaDieline({
       <BarraPasos<IdPestana> pasos={pasos} activo={pestana} onIr={setPestana} />
 
       {pestana === 'revisar' && hoja ? (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] items-start">
+        <div className="space-y-4">
           <VisorPlano svg={hoja.svg} ancho={hoja.ancho} alto={hoja.alto} />
           <div className="space-y-4 min-w-0">
-            <div
-              data-testid="dl-resumen"
-              className="bg-white rounded-3xl border border-neutral-200 p-5 grid grid-cols-2 gap-x-4 gap-y-3 text-sm"
-            >
-              {geo && manga ? (
-                <>
-                  <Dato titulo="Ancho de rollo" valor={`${pulgCorta(geo.ancho)}${enMm(geo.ancho)}`} />
-                  <Dato titulo="Repetición" valor={`${pulgCorta(geo.repeticion)}${enMm(geo.repeticion)}`} />
-                  <Dato titulo="Manga" valor={`${manga.manga} · ${manga.reps} rep`} />
-                  <Dato titulo="Solapado real" valor={pulgCorta(manga.solapadoTotal)} />
-                  <Dato titulo="Acomodo" valor={geo.acomodo === 'nested' ? 'Nested' : 'Normal'} />
-                  <div className="col-span-2">
-                    <Dato
-                      titulo="Caras (de arriba hacia abajo)"
-                      valor={geo.caras.map((c) => pulgCorta(c.alto)).join(' · ')}
-                    />
-                  </div>
-                  <div className="col-span-2">
-                    <Dato
-                      titulo="A lo ancho"
-                      valor={`${pulgCorta(geo.lateral)} · ${pulgCorta(geo.paqueteAncho)} · ${pulgCorta(geo.lateral)}`}
-                    />
-                  </div>
-                </>
-              ) : (
-                <p className="col-span-2 text-neutral-400 text-xs">Sin plano todavía.</p>
-              )}
-            </div>
             <div data-testid="dl-avisos" className="space-y-2" aria-live="polite">
               {errorPdf && (
                 <p className="flex items-start gap-2 text-xs font-bold rounded-2xl px-4 py-3 bg-red-50 text-red-700">
@@ -661,6 +628,70 @@ export default function PantallaDieline({
           <div id="dl-form" className="space-y-4 min-w-0">
             {pestana === 'envase' && (
               <>
+                <Seccion titulo="Solicitud de producto">
+                  <CargarSolicitud
+                    pre="dl"
+                    leyendo={leyendoSolicitud}
+                    cargada={!!solicitud}
+                    error={errorSolicitud}
+                    onArchivo={(f) => void cargarSolicitud(f)}
+                  />
+                  {solicitud && (
+                    <div data-testid="dl-solicitud-resumen" className="space-y-2 text-xs text-neutral-700">
+                      <p>
+                        <b>Solicitud {solicitud.datos.noSolicitud || solicitud.archivo}</b>:{' '}
+                        {solicitud.llenados.length
+                          ? `se llenaron ${solicitud.llenados.length} campos del cajetín (marcados en el paso Cajetín); revísalos.`
+                          : 'no trae datos para el cajetín.'}
+                      </p>
+                      {solicitud.reemplazados.length > 0 && (
+                        <p className="rounded-xl px-3 py-2 bg-amber-50 text-amber-800">
+                          Se reemplazó lo que habías escrito en:{' '}
+                          {solicitud.reemplazados
+                            .map(
+                              (r) =>
+                                `${NOMBRE_CAMPO[r.campo] ?? r.campo.replace('color', 'Color ')} (antes: ${r.antes})`,
+                            )
+                            .join(' · ')}
+                          .
+                        </p>
+                      )}
+                      <div
+                        data-testid="dl-solicitud-rollo"
+                        className="rounded-xl border border-neutral-200 px-3 py-2 space-y-1"
+                      >
+                        {(
+                          [
+                            ['ancho', 'Ancho de rollo', solicitud.datos.anchoRollo],
+                            ['repeticion', 'Distancia entre marquillas', solicitud.datos.distMarquillas],
+                          ] as const
+                        ).map(([campo, texto, valor]) => {
+                          const dif = difSolicitud.find((x) => x.campo === campo);
+                          return (
+                            <p key={campo} className={dif ? 'text-amber-800 font-bold' : ''}>
+                              {texto}:{' '}
+                              {valor === null
+                                ? 'no viene en la solicitud'
+                                : !geo
+                                  ? `la solicitud pide ${pulgCorta(valor)}; se compara con el cálculo al elegir envase y manga`
+                                  : dif
+                                    ? `⚠ la solicitud pide ${pulgCorta(valor)}, el cálculo da ${pulgCorta(dif.calculo)}`
+                                    : `✓ ${pulgCorta(valor)}, igual que el cálculo`}
+                            </p>
+                          );
+                        })}
+                        {difSolicitud.length > 0 && (
+                          <button
+                            onClick={usarMedidasDeSolicitud}
+                            className={`mt-1 text-xs font-bold px-3 py-1.5 rounded-full bg-brand-600 text-white ${presionable}`}
+                          >
+                            Usar las medidas de la solicitud
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </Seccion>
                 <Seccion titulo="Envase y paquete">
                   <div title="Botella y galón: dejan más margen en los costados por el hombro y el cuello (áreas críticas).">
                     <Segmentado<TipoEnvase>
@@ -931,6 +962,26 @@ export default function PantallaDieline({
                 <Seccion titulo="Marquillas">
                   <EditorMarquilla pre="dl" mq={mq} setMq={setMq} unidad={unidad} />
                 </Seccion>
+                <Seccion titulo="Zonas sin tinta">
+                  <p className="text-[11px] text-neutral-500 -mt-2">
+                    Arriba y abajo empiezan en el solapado; a los lados, en 0.25". La medida sale escrita en el plano.
+                  </p>
+                  <EditorSinTinta
+                    pre="dl"
+                    valor={valorSinTinta}
+                    onCambio={(e, v) => setSinTintaTxt((t) => ({ ...t, [e]: v }))}
+                    unidad={unidad}
+                  />
+                  {sinTintaEditada && (
+                    <button
+                      type="button"
+                      onClick={() => setSinTintaTxt({ arriba: '', abajo: '', izq: '', der: '' })}
+                      className="text-xs font-bold text-brand-700 hover:underline"
+                    >
+                      Volver a las medidas de siempre
+                    </button>
+                  )}
+                </Seccion>
                 <Seccion titulo="Cuadrícula de prueba">
                   <EditorCuadricula
                     pre="dl"
@@ -938,6 +989,8 @@ export default function PantallaDieline({
                     setCuadricula={setCuadricula}
                     valor={valorCuadricula}
                     unidad={unidad}
+                    plano={geo ? { ancho: geo.ancho, alto: geo.repeticion } : null}
+                    cambiarZonas={(m) => setSinTintaTxt((t) => ({ ...t, ...m }))}
                   />
                 </Seccion>
                 <Seccion titulo="Áreas críticas de impresión">
@@ -1009,68 +1062,6 @@ export default function PantallaDieline({
             )}
             {pestana === 'cajetin' && (
               <>
-                <Seccion titulo="Solicitud de producto">
-                  <CargarSolicitud
-                    pre="dl"
-                    leyendo={leyendoSolicitud}
-                    cargada={!!solicitud}
-                    error={errorSolicitud}
-                    onArchivo={(f) => void cargarSolicitud(f)}
-                  />
-                  {solicitud && (
-                    <div data-testid="dl-solicitud-resumen" className="space-y-2 text-xs text-neutral-700">
-                      <p>
-                        <b>Solicitud {solicitud.datos.noSolicitud || solicitud.archivo}</b>:{' '}
-                        {solicitud.llenados.length
-                          ? `se llenaron ${solicitud.llenados.length} campos (marcados abajo); revísalos.`
-                          : 'no trae datos para el cajetín.'}
-                      </p>
-                      {solicitud.reemplazados.length > 0 && (
-                        <p className="rounded-xl px-3 py-2 bg-amber-50 text-amber-800">
-                          Se reemplazó lo que habías escrito en:{' '}
-                          {solicitud.reemplazados
-                            .map(
-                              (r) =>
-                                `${NOMBRE_CAMPO[r.campo] ?? r.campo.replace('color', 'Color ')} (antes: ${r.antes})`,
-                            )
-                            .join(' · ')}
-                          .
-                        </p>
-                      )}
-                      <div
-                        data-testid="dl-solicitud-rollo"
-                        className="rounded-xl border border-neutral-200 px-3 py-2 space-y-1"
-                      >
-                        {(
-                          [
-                            ['ancho', 'Ancho de rollo', solicitud.datos.anchoRollo],
-                            ['repeticion', 'Distancia entre marquillas', solicitud.datos.distMarquillas],
-                          ] as const
-                        ).map(([campo, texto, valor]) => {
-                          const dif = difSolicitud.find((x) => x.campo === campo);
-                          return (
-                            <p key={campo} className={dif ? 'text-amber-800 font-bold' : ''}>
-                              {texto}:{' '}
-                              {valor === null
-                                ? 'no viene en la solicitud'
-                                : dif
-                                  ? `⚠ la solicitud pide ${pulgCorta(valor)}, el cálculo da ${pulgCorta(dif.calculo)}`
-                                  : `✓ ${pulgCorta(valor)}, igual que el cálculo`}
-                            </p>
-                          );
-                        })}
-                        {difSolicitud.length > 0 && (
-                          <button
-                            onClick={usarMedidasDeSolicitud}
-                            className={`mt-1 text-xs font-bold px-3 py-1.5 rounded-full bg-brand-600 text-white ${presionable}`}
-                          >
-                            Usar las medidas de la solicitud
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </Seccion>
                 <Seccion titulo="Datos del cajetín">
                   <FormCajetin
                     pre="dl"

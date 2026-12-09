@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { contornoEnvase, type ClaseSilueta } from './siluetas';
+import { contornoEnvase, huellaReal, radioTapa, radioTapaDe, siluetaReal, type ClaseSilueta } from './siluetas';
 
 const fmt = (v: number) => String(+v.toFixed(4));
 const numeros = (d: string) => d.match(/-?\d*\.?\d+/g)!.map(Number);
@@ -84,5 +84,50 @@ describe('contornoEnvase: dibujo de lata y botellas a la medida', () => {
     expect(b.x0).toBeGreaterThan(5.96 / 2); // del lado derecho
     expect(b.x1).toBeLessThan(5.96);
     expect(b.y1).toBeLessThan(9.79 / 2); // arriba, en el hombro
+  });
+});
+
+describe('dibujos reales: botellas y galones', () => {
+  const real = (id: string, d = 1, h = 1, arriba = true) => siluetaReal(id as never, 0, 0, d, h, arriba, fmt);
+  test.each(['pet500', 'pet600', 'botella'])('%s: botella plástica de 20 oz', (id) => {
+    expect(real(id)).not.toBeNull();
+    expect(real(id)).toBe(real('pet600'));
+  });
+  test.each(['pet1000', 'pet2000'])('%s: botella de cuello alargado', (id) => {
+    expect(real(id)).not.toBeNull();
+    expect(real(id)).toBe(real('pet2000'));
+    expect(real(id)).not.toBe(real('pet600'));
+  });
+  test.each(['galon-cuadrado', 'medio-galon-cuadrado', 'galon-redondo', 'galon'])('%s: galón', (id) => {
+    expect(real(id)).not.toBeNull();
+    expect(real(id)).toBe(real('galon-cuadrado'));
+  });
+  test('vidrio: sigue dibujado a la medida', () => {
+    expect(real('vidrio355-longneck')).toBeNull();
+    expect(real('vidrio355-stubby')).toBeNull();
+  });
+  test.each(['pet600', 'pet2000', 'galon-cuadrado'])('%s: llena justo su caja (diámetro × alto)', (id) => {
+    // la caja incluye los puntos de control de las curvas, que pueden quedar un poco por fuera de la línea
+    const c = caja(real(id, 2.8, 9.4)!);
+    expect(Math.abs(c.x0)).toBeLessThan(0.05);
+    expect(Math.abs(c.x1 - 2.8)).toBeLessThan(0.05);
+    expect(Math.abs(c.y0)).toBeLessThan(0.1);
+    expect(Math.abs(c.y1 - 9.4)).toBeLessThan(0.1);
+  });
+  test('con el cuello abajo se voltea', () => {
+    expect(real('pet600', 1, 1, false)).not.toBe(real('pet600', 1, 1, true));
+  });
+  test('radio de la tapa sacado del dibujo', () => {
+    expect(radioTapaDe('pet600', 2.8, 9.4)! / 2.8).toBeCloseTo(0.17, 2);
+    expect(radioTapaDe('pet2000', 4.3, 12.5)! / 4.3).toBeCloseTo(0.231, 2);
+    expect(radioTapaDe('galon-cuadrado', 5.96, 9.79)! / 5.96).toBeCloseTo(0.157, 2);
+    expect(radioTapaDe('vidrio355-longneck', 2.42, 9.3)).toBe(radioTapa('longneck', 2.42, 9.3));
+    expect(radioTapaDe('lata330', 2.62, 4.54)).toBeNull();
+  });
+  test('huella del galón cuadrado: la base del dibujo, en el cuadro del diámetro', () => {
+    const c = caja(huellaReal('galon-cuadrado', 10, 20, 3, fmt)!);
+    expect([c.x0, c.x1, c.y0, c.y1].map((v) => +v.toFixed(2))).toEqual([7, 13, 17, 23]);
+    expect(huellaReal('galon-redondo', 0, 0, 1, fmt)).toBeNull();
+    expect(huellaReal('pet600', 0, 0, 1, fmt)).toBeNull();
   });
 });

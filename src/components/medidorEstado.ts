@@ -39,6 +39,8 @@ export interface EstadoMedidor {
   marcoTxt: { ancho: string; alto: string };
   bandasArte: number;
   repsArte: number;
+  /** 'colocado' = lámina armada por la app a partir del arte suelto (marco y zona ya puestos). */
+  origen: 'archivo' | 'colocado';
 }
 
 export type AccionMedidor =
@@ -63,7 +65,8 @@ export type AccionMedidor =
   | { t: 'MARCO_TXT'; ancho: string; alto: string }
   | { t: 'REINICIAR' }
   | { t: 'MARGEN'; margenIn: number }
-  | { t: 'ARTE_GRID'; bandasArte: number; repsArte: number };
+  | { t: 'ARTE_GRID'; bandasArte: number; repsArte: number }
+  | { t: 'ARTE_COLOCADO'; marcoPx: RectPx; marcoIn: DimIn; generalPx: RectPx | null };
 
 export const estadoInicial: EstadoMedidor = {
   modo: 'unidad',
@@ -82,6 +85,7 @@ export const estadoInicial: EstadoMedidor = {
   marcoTxt: { ancho: '', alto: '' },
   bandasArte: 1,
   repsArte: 1,
+  origen: 'archivo',
 };
 
 /** Tamaño mínimo (px) para aceptar un rectángulo dibujado. */
@@ -163,6 +167,26 @@ export function medidorReducer(s: EstadoMedidor, a: AccionMedidor): EstadoMedido
       };
     case 'REINICIAR':
       return estadoInicial;
+    case 'ARTE_COLOCADO':
+      // La app armó la lámina: el marco es la imagen completa y la zona general, el arte colocado.
+      return {
+        ...s,
+        modo: 'unidad',
+        soloFrente: false,
+        horizontalEsX: true,
+        escalaPdf: null,
+        bandasArte: 1,
+        repsArte: 1,
+        marcoPx: normalizarRect(a.marcoPx),
+        marcoIn: a.marcoIn,
+        marcoConfirmado: true,
+        paso: 'impresion',
+        marcoTxt: { ancho: fmt(a.marcoIn.anchoIn), alto: fmt(a.marcoIn.altoIn) },
+        generalPx: a.generalPx ? normalizarRect(a.generalPx) : null,
+        tintas: s.tintas.map((t) => ({ nombre: t.nombre, propia: true, zona: null })),
+        tintaActiva: null,
+        origen: 'colocado',
+      };
     case 'ESCALA_PDF':
       return conMedidaPdf({ ...s, escalaPdf: a.pulgadasPorPx });
     case 'MARCO_TXT':

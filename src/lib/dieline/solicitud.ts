@@ -28,6 +28,16 @@ export interface Solicitud {
   /** Sección ROLLOS; null si viene vacía. */
   anchoRollo: number | null;
   distMarquillas: number | null;
+  /** Sección FUNDAS; null si viene vacía. */
+  anchoFunda: number | null;
+  largoFunda: number | null;
+  fuelle: number | null;
+  lipFlap: string;
+  /** Casillas de Impresión (null si el formulario no trae las casillas). */
+  dosCaras: boolean | null;
+  superficie: boolean | null;
+  reverso: boolean | null;
+  codigoBarras: string;
 }
 
 /** Etiquetas del formulario: nunca son el valor de otra etiqueta. */
@@ -177,6 +187,15 @@ const numero = (t: string): number | null => {
   return Number.isFinite(v) && v > 0 ? v : null;
 };
 
+/** ¿La casilla (☑/☐) justo a la izquierda de la etiqueta está marcada? null si no hay casilla. */
+function marcada(items: TextoPdf[], e: TextoPdf | undefined): boolean | null {
+  if (!e) return null;
+  const caja = items
+    .filter((i) => /^[☑☐☒]$/.test(i.str.trim()) && Math.abs(i.y - e.y) < 3 && i.x < e.x && i.x >= e.x - 15)
+    .sort((a, b) => b.x - a.x)[0];
+  return caja ? caja.str.trim() !== '☐' : null;
+}
+
 export function leerSolicitud(items: TextoPdf[]): Solicitud {
   const v = (patron: RegExp, zona?: Zona) => valorDe(items, etiqueta(items, patron, zona));
   const yRollos = etiqueta(items, /^ROLLOS$/)?.y;
@@ -207,6 +226,14 @@ export function leerSolicitud(items: TextoPdf[]): Solicitud {
     colores,
     anchoRollo: yRollos === undefined ? null : numero(v(/^Ancho$/i, rollos)),
     distMarquillas: yRollos === undefined ? null : numero(v(/^Dist\. Marquillas$/i, rollos)),
+    anchoFunda: yFundas === undefined ? null : numero(v(/^Ancho$/i, fundas)),
+    largoFunda: yFundas === undefined ? null : numero(v(/^Largo$/i, fundas)),
+    fuelle: yFundas === undefined ? null : numero(v(/^Fuelle$/i, fundas)),
+    lipFlap: yFundas === undefined ? '' : v(/^Lip\/Flap$/i, fundas),
+    dosCaras: marcada(items, etiqueta(items, /^2_Caras$/i)) ?? (marcada(items, etiqueta(items, /^1_Cara$/i)) ? false : null),
+    superficie: marcada(items, etiqueta(items, /^Superficie$/i)),
+    reverso: marcada(items, etiqueta(items, /^Reverso$/i)),
+    codigoBarras: v(/^C[oó]digo Barras$/i),
   };
 }
 
@@ -227,6 +254,11 @@ export function datosDeSolicitud(s: Solicitud): DatosCajetin {
     sustrato: s.colorPigmento && abreviar(s.colorPigmento),
     calibre: s.calibre,
     observaciones: s.observaciones,
+    lipFlap: s.lipFlap,
+    codigoBarras: s.codigoBarras,
+    frente: s.superficie ? 'X' : '',
+    reverso: s.reverso ? 'X' : '',
+    caras: s.dosCaras === null ? '' : s.dosCaras ? '2' : '1',
   };
   s.colores.forEach((c, k) => {
     d[`color${(k + 1) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}`] = c;

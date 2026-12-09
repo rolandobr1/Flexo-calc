@@ -14,6 +14,9 @@ export const TEXTOS: Record<
     desdeAbajo: string;
     desarrollo: string;
     anchoTotal: string;
+    ancho: string;
+    alto: string;
+    cuadricula: string;
   }
 > = {
   es: {
@@ -25,6 +28,9 @@ export const TEXTOS: Record<
     desdeAbajo: 'desde abajo',
     desarrollo: 'DESARROLLO DEL CILINDRO',
     anchoTotal: 'ANCHO TOTAL',
+    ancho: 'ANCHO',
+    alto: 'ALTO',
+    cuadricula: 'CUADRÍCULA',
   },
   en: {
     anchoRollo: 'ROLL WIDTH',
@@ -35,6 +41,9 @@ export const TEXTOS: Record<
     desdeAbajo: 'from bottom',
     desarrollo: 'CYLINDER REPEAT',
     anchoTotal: 'TOTAL WIDTH',
+    ancho: 'WIDTH',
+    alto: 'HEIGHT',
+    cuadricula: 'TEST GRID',
   },
 };
 

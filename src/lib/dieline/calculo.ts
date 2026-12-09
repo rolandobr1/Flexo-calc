@@ -235,7 +235,8 @@ export function calcularDieline(e: EntradaDieline): { geo: Geometria | null; avi
 export const FRANJA_LATERAL = 0.25;
 
 /** ¿Alguna marquilla cae, aunque sea en parte, en la franja sin tinta de un borde? */
-export function marquillaEnFranjaLateral(geo: Geometria): boolean {
+/** ¿Alguna marquilla cae en la franja sin tinta de un borde? (izq / der: ancho de cada franja). */
+export function marquillaEnFranjaLateral(geo: Geometria, izq = FRANJA_LATERAL, der = FRANJA_LATERAL): boolean {
   const EPS = 1e-9;
-  return geo.marquillas.some((m) => m.x < FRANJA_LATERAL - EPS || m.x + m.ancho > geo.ancho - FRANJA_LATERAL + EPS);
+  return geo.marquillas.some((m) => m.x < izq - EPS || m.x + m.ancho > geo.ancho - der + EPS);
 }

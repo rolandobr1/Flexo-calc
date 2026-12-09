@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { ajustarTexto, anchoTexto, CAMPOS, limpiarPlantilla, PLANTILLAS, svgCajetin } from './cajetin';
+import { ajustarTexto, anchoTexto, CAMPOS, colorDeNombre, limpiarPlantilla, PLANTILLAS, svgCajetin } from './cajetin';
 import { svgHoja } from './svg';
 
 describe('plantillas de cajetín', () => {
@@ -144,5 +144,56 @@ describe('datos de la referencia: se quitan sin tapar las líneas del cajetín',
   ] as const)('%s: las etiquetas de las casillas se conservan', (idioma, etiquetas) => {
     const texto = [...svgCajetin({}, idioma).svg.matchAll(/data-letra="([^"]*)"/g)].map((m) => m[1]).join('');
     for (const e of etiquetas) expect(texto).toContain(e);
+  });
+});
+
+describe('cajetín de la calculadora: casillas nuevas, marcas y muestras', () => {
+  const datos = {
+    dimensiones: '11.5” x 18.0”',
+    lipFlap: 'N/A',
+    fuelle: '2.5”',
+    planoNo: '243-2026',
+    caras: '2',
+    juegos: '1',
+    costo: 'US$ 1,800.00',
+    codigoBarras: '2 299902 621224',
+    frente: 'X',
+    color1: 'CYAN',
+    muestra1: '#00aeef',
+  };
+  for (const idioma of ['es', 'en'] as const) {
+    test(`textos en su casilla (${idioma})`, () => {
+      const { svg } = svgCajetin(datos, idioma);
+      for (const t of ['11.5” x 18.0”', 'N/A', '2.5”', '243-2026', 'US$ 1,800.00', '2 299902 621224'])
+        expect(svg).toContain(`>${t}<`);
+      const p = PLANTILLAS[idioma];
+      for (const c of ['dimensiones', 'lipFlap', 'fuelle', 'planoNo', 'caras', 'juegos', 'costo', 'codigoBarras'] as const) {
+        const k = p.casillas[c];
+        expect(k.x).toBeGreaterThan(0);
+        expect(k.x + k.ancho).toBeLessThan(p.ancho);
+        expect(k.y + k.alto).toBeLessThan(p.alto);
+      }
+    });
+    test(`marca de FRENTE y muestra del color 1 (${idioma})`, () => {
+      const { svg } = svgCajetin(datos, idioma);
+      expect(svg).toContain('data-marca="frente"');
+      expect(svg).not.toContain('data-marca="reverso"');
+      expect(svg).toMatch(/data-muestra="1"[^>]*fill="#00aeef"/);
+      expect(svg).not.toContain('data-muestra="2"');
+    });
+  }
+  test('sin datos nuevos no se dibujan marcas ni muestras', () => {
+    const { svg } = svgCajetin({ cliente: 'X' }, 'es');
+    expect(svg).not.toContain('data-marca');
+    expect(svg).not.toContain('data-muestra');
+  });
+  test('color por nombre: proceso sí, Pantone no', () => {
+    expect(colorDeNombre('CYAN')).toBe('#00aeef');
+    expect(colorDeNombre('Magenta')).toBe('#ec008c');
+    expect(colorDeNombre('AMARILLO')).toBe('#fff200');
+    expect(colorDeNombre('yellow')).toBe('#fff200');
+    expect(colorDeNombre('NEGRO FONDO')).toBe('#000000');
+    expect(colorDeNombre('BLANCO')).toBe('#ffffff');
+    expect(colorDeNombre('PANTONE 185 C')).toBeNull();
   });
 });

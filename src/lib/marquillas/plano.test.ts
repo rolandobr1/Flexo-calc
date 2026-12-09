@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import type { Marquilla } from '../dieline/calculo';
-import { calcularPlanoMarquillas, opcionesMangaRepeticion, repeticionesCercanas, svgPlanoMarquillas } from './plano';
+import {
+  calcularPlanoMarquillas,
+  cuadriculaMarquillasPorDefecto,
+  opcionesMangaRepeticion,
+  repeticionesCercanas,
+  svgPlanoMarquillas,
+} from './plano';
 
 const mq: Marquilla = { ancho: 0.25, alto: 0.5, x: 0.25, altura: 0, alineacion: 'superior', cantidad: 1, lado: 'izq' };
 const base = { ancho: 15, repeticion: 7.5, bandas: 1, reps: 2, marquilla: mq };
@@ -77,19 +83,47 @@ describe('calcularPlanoMarquillas', () => {
     expect(r.avisos[0]).toMatchObject({ codigo: 'marquilla-fuera', bloquea: true });
     expect(calcularPlanoMarquillas({ ...base, marquilla: { ...mq, altura: 7.2 } }).geo).toBeNull();
   });
-  test('con franja sin tinta: marquilla dentro de la franja → aviso amarillo', () => {
-    const r = calcularPlanoMarquillas({ ...base, franjaSinTinta: true, marquilla: { ...mq, x: 0.1 } });
+  const st = { arriba: 0.25, abajo: 0.25, izq: 0.25, der: 0.25 };
+  test('con zonas sin tinta: marquilla dentro de la franja del lado → aviso amarillo', () => {
+    const r = calcularPlanoMarquillas({ ...base, sinTinta: st, marquilla: { ...mq, x: 0.1, altura: 1 } });
     expect(r.geo).not.toBeNull();
     expect(r.avisos.map((a) => a.codigo)).toContain('marquilla-franja');
   });
-  test('sin franja (por defecto) no hay aviso de franja', () => {
+  test('cada lado con su medida: a la derecha 0.5"', () => {
+    const der = { ...mq, lado: 'der' as const, x: 0.3, altura: 1 };
+    expect(calcularPlanoMarquillas({ ...base, sinTinta: st, marquilla: der }).avisos).toEqual([]);
+    const r = calcularPlanoMarquillas({ ...base, sinTinta: { ...st, der: 0.5 }, marquilla: der });
+    expect(r.avisos.map((a) => a.codigo)).toContain('marquilla-franja');
+  });
+  test('marquilla en la franja de arriba o de abajo del cilindro → aviso', () => {
+    expect(
+      calcularPlanoMarquillas({ ...base, sinTinta: st, marquilla: { ...mq, x: 1, altura: 0 } }).avisos[0]?.codigo,
+    ).toBe('marquilla-franja');
+    const abajo = { ...mq, x: 1, alineacion: 'inferior' as const, altura: 0 };
+    expect(calcularPlanoMarquillas({ ...base, sinTinta: st, marquilla: abajo }).avisos[0]?.codigo).toBe(
+      'marquilla-franja',
+    );
+  });
+  test('sin zonas sin tinta (por defecto) no hay aviso de franja', () => {
     const r = calcularPlanoMarquillas({ ...base, marquilla: { ...mq, x: 0.1 } });
-    expect(r.geo!.franjaSinTinta).toBe(false);
+    expect(r.geo!.sinTinta).toBeNull();
     expect(r.avisos).toEqual([]);
   });
   test('medidas vacías o en cero: faltan medidas', () => {
     expect(calcularPlanoMarquillas({ ...base, ancho: 0 }).avisos[0].codigo).toBe('dato-invalido');
     expect(calcularPlanoMarquillas({ ...base, reps: 0 }).geo).toBeNull();
+  });
+});
+
+describe('cuadrícula enlazada a las zonas sin tinta', () => {
+  test('sus márgenes son los de cada extremo', () => {
+    expect(cuadriculaMarquillasPorDefecto({ arriba: 0.5, abajo: 0.375, izq: 0.25, der: 0.125 })).toEqual({
+      paso: 0.25,
+      lados: 0.25,
+      der: 0.125,
+      arriba: 0.5,
+      abajo: 0.375,
+    });
   });
 });
 
@@ -109,9 +143,33 @@ describe('svgPlanoMarquillas', () => {
   test('sin franja sin tinta por defecto', () => {
     expect(svg).not.toContain('mq-franja-');
   });
-  test('si el usuario la pide: franjas de 0.25" en los bordes de cada rollo', () => {
-    const conF = svgPlanoMarquillas(calcularPlanoMarquillas({ ...base, bandas: 2, franjaSinTinta: true }).geo!, 'es', null).svg;
-    expect((grupo(conF, 'sin-tinta').match(/clip-path="url\(#mq-franja-/g) ?? []).length).toBe(4);
+  const conST = (sinTinta: object) =>
+    svgPlanoMarquillas(calcularPlanoMarquillas({ ...base, bandas: 2, sinTinta: sinTinta as never }).geo!, 'es', null)
+      .svg;
+  test('si el usuario las pide: franjas en los bordes de cada rollo y arriba y abajo del cilindro', () => {
+    const conF = conST({ arriba: 0.25, abajo: 0.25, izq: 0.25, der: 0.25 });
+    expect((grupo(conF, 'sin-tinta').match(/clip-path="url\(#mq-franja-/g) ?? []).length).toBe(6);
+  });
+  test('cada extremo con su medida, escrita en el plano', () => {
+    const svg = conST({ arriba: 0.5, abajo: 0.375, izq: 0.25, der: 0.125 });
+    expect(svg).toContain('<clipPath id="mq-franja-arriba"><rect x="0" y="0" width="30" height="0.5"/></clipPath>');
+    expect(svg).toContain(
+      '<clipPath id="mq-franja-abajo"><rect x="0" y="14.625" width="30" height="0.375"/></clipPath>',
+    );
+    expect(svg).toContain(
+      '<clipPath id="mq-franja-1-der"><rect x="29.875" y="0" width="0.125" height="15"/></clipPath>',
+    );
+    const st = grupo(svg, 'sin-tinta');
+    const etiqueta = (e: string) => st.match(new RegExp(`data-sin-tinta="${e}"[^>]*>([^<]+)<`))?.[1];
+    expect(etiqueta('arriba')).toBe('Non-printable area · 0.5”');
+    expect(etiqueta('abajo')).toBe('Non-printable area · 0.375”');
+    expect(etiqueta('izq')).toBe('0.25”');
+    expect(etiqueta('der')).toBe('0.125”');
+  });
+  test('en 0 no se dibuja esa franja', () => {
+    const svg = conST({ arriba: 0, abajo: 0, izq: 0.25, der: 0.25 });
+    expect(svg).not.toContain('mq-franja-arriba');
+    expect(svg).not.toContain('data-sin-tinta="arriba"');
   });
   test('etiqueta de la marquilla en renglones: nombre, pulgadas y mm', () => {
     const m = grupo(svg, 'marquillas');
@@ -141,5 +199,7 @@ describe('svgPlanoMarquillas', () => {
   test('con cuadrícula de prueba', () => {
     const conC = svgPlanoMarquillas(geo, 'es', { paso: 0.25, lados: 0.25, arriba: 0.5, abajo: 0.5 }).svg;
     expect(conC).toContain('<g id="cuadricula"');
+    expect(conC).toContain('>CUADRÍCULA<');
+    expect(conC).toContain('>29.5” × 14.0”<'); // rectángulo total: 30 − 0.25 − 0.25 por 15 − 0.5 − 0.5
   });
 });

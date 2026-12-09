@@ -10,6 +10,8 @@ import { difiereMedida, marcoDesdeFunda, type AccionMedidor, type EstadoMedidor 
 import { carasSegunMarco, largoDelMarco, largoEnPlancha } from '../lib/funda';
 import type { DatosFunda } from './PasoFunda';
 import VisorArte from './VisorArte';
+import ColocarArte, { carasDe, type EstadoColocacion } from './ColocarArte';
+import { colocacionInicial } from '../lib/arteSuelto';
 
 interface Props {
   arte: ArteCargado | null;
@@ -20,6 +22,11 @@ interface Props {
   datos: DatosFunda;
   onArte: (arte: ArteCargado | null, archivo: File | null) => void;
   onIrFunda: () => void;
+  /** Sin arte cargado: ¿hay montaje de la funda o solo el arte suelto? */
+  modoArte: 'montaje' | 'suelto';
+  onModoArte: (m: 'montaje' | 'suelto') => void;
+  colocacion: EstadoColocacion;
+  onColocacion: (v: EstadoColocacion) => void;
 }
 
 const pulg = (v: number) => `${v.toFixed(3).replace(/\.?0+$/, '')}"`;
@@ -33,6 +40,10 @@ export default function PasoArte({
   datos,
   onArte,
   onIrFunda,
+  modoArte,
+  onModoArte,
+  colocacion,
+  onColocacion,
 }: Props) {
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
@@ -89,7 +100,7 @@ export default function PasoArte({
   const abrirRef = useRef(abrir);
   abrirRef.current = abrir;
   useEffect(() => {
-    if (arte) return;
+    if (arte || modoArte === 'suelto') return;
     const onPaste = (e: ClipboardEvent) => {
       const f = archivoDelPortapapeles(e.clipboardData);
       if (f) {
@@ -104,13 +115,23 @@ export default function PasoArte({
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [arte]);
+  }, [arte, modoArte]);
 
   const quitar = () => {
     onArte(null, null);
     setError('');
     dispatch({ t: 'NUEVO_ARTE' });
     if (inputRef.current) inputRef.current.value = '';
+  };
+
+  /** La imagen cargada no es un montaje: pasarla a colocarse dentro de la funda. */
+  const usarComoArteSuelto = () => {
+    const caras = carasDe(datos);
+    if (!arte || !caras.length) return;
+    const proporcion = arte.anchoPx / arte.altoPx;
+    onColocacion({ ...colocacion, frente: { dataUrl: arte.dataUrl, proporcion, col: colocacionInicial(proporcion, caras[0]) } });
+    onModoArte('suelto');
+    quitar();
   };
 
   const ejeX = s.horizontalEsX ? 'horizontal' : 'vertical';
@@ -129,7 +150,29 @@ export default function PasoArte({
           </div>
         )}
 
-        {!arte ? (
+        {!arte && (
+          <div className="flex bg-neutral-100 rounded-xl p-1 text-xs w-fit">
+            {([
+              ['montaje', 'Tengo el montaje de la funda'],
+              ['suelto', 'Es solo el arte (sin funda)'],
+            ] as const).map(([m, t]) => (
+              <button
+                key={m}
+                onClick={() => onModoArte(m)}
+                aria-pressed={modoArte === m}
+                className={`px-3 py-1.5 rounded-lg font-bold transition-[transform,background-color,border-color,color,box-shadow,opacity] duration-150 ease-out ${
+                  modoArte === m ? 'bg-white shadow text-brand-700' : 'text-neutral-500'
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {!arte && modoArte === 'suelto' ? (
+          <ColocarArte datos={datos} valor={colocacion} onCambio={onColocacion} onIrFunda={onIrFunda} />
+        ) : !arte ? (
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -186,6 +229,17 @@ export default function PasoArte({
           </div>
         ) : (
           <>
+            {s.origen === 'colocado' ? (
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <p className="font-bold text-neutral-600">Lámina armada con el arte colocado en la funda.</p>
+                <button
+                  onClick={quitar}
+                  className={`ml-auto text-xs font-bold text-neutral-700 bg-white border border-neutral-200 hover:border-neutral-300 px-3 py-2 rounded-lg ${presionable}`}
+                >
+                  Volver a colocar el arte
+                </button>
+              </div>
+            ) : (
             <div className="flex flex-wrap items-center gap-3 text-xs">
               <div className="flex bg-neutral-100 rounded-xl p-1">
                 {(['unidad', 'plancha'] as const).map((m) => (
@@ -199,6 +253,13 @@ export default function PasoArte({
                     {m === 'unidad' ? (tipo === 'funda' ? 'El arte es una funda' : 'El arte es una unidad') : 'El arte es la plancha completa'}
                   </button>
                 ))}
+                <button
+                  onClick={usarComoArteSuelto}
+                  title="La imagen no es un montaje: colócala dentro de la funda"
+                  className="px-3 py-1.5 rounded-lg font-bold text-neutral-500 transition-[transform,background-color,border-color,color,box-shadow,opacity] duration-150 ease-out"
+                >
+                  Es solo el arte (sin funda)
+                </button>
               </div>
               {bolsaAbierta && s.modo === 'unidad' && (
                 <div className="flex bg-neutral-100 rounded-xl p-1">
@@ -256,6 +317,7 @@ export default function PasoArte({
                 </button>
               </div>
             </div>
+            )}
 
             {carasNoCoinciden && (
               <div

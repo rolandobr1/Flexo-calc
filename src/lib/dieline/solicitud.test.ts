@@ -95,3 +95,34 @@ describe('compararRollo: la solicitud contra nuestro cálculo', () => {
     expect(compararRollo(leerSolicitud(fundaCarbon as TextoPdf[]), { ancho: 15, repeticion: 20 })).toEqual([]);
   });
 });
+
+describe('leerSolicitud: sección FUNDAS y casillas marcadas', () => {
+  const s = leerSolicitud(fundaCarbon as TextoPdf[]);
+  test('ancho, largo y fuelle de la funda', () => {
+    expect(s.anchoFunda).toBe(11.5);
+    expect(s.largoFunda).toBe(18);
+    expect(s.fuelle).toBe(2.5);
+  });
+  test('impresión a 2 caras, por superficie (no reverso)', () => {
+    expect(s.dosCaras).toBe(true);
+    expect(s.superficie).toBe(true);
+    expect(s.reverso).toBe(false);
+  });
+  test('código de barras y lip/flap vacío', () => {
+    expect(s.codigoBarras).toBe('2 299902 621224');
+    expect(s.lipFlap).toBe('');
+  });
+  test('al cajetín: código de barras, frente marcado y 2 caras', () => {
+    const d = datosDeSolicitud(s);
+    expect(d.codigoBarras).toBe('2 299902 621224');
+    expect(d.frente).toBe('X');
+    expect(d.reverso).toBeUndefined();
+    expect(d.caras).toBe('2');
+  });
+  test('Dr Pepper (rollo) no trae funda', () => {
+    const r = leerSolicitud(drPepper as TextoPdf[]);
+    expect(r.anchoFunda).toBeNull();
+    expect(r.largoFunda).toBeNull();
+    expect(r.fuelle).toBeNull();
+  });
+});

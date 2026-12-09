@@ -163,7 +163,7 @@ export default function VisorPlano({
         onPointerUp={soltar}
         onPointerCancel={soltar}
         onLostPointerCapture={soltar}
-        className={`relative ${compacto ? 'h-[min(60vh,620px)]' : 'h-[min(75vh,900px)]'} overflow-auto [scrollbar-gutter:stable] bg-neutral-100 cursor-grab active:cursor-grabbing select-none touch-none`}
+        className={`relative ${compacto ? 'h-[max(480px,calc(100vh-11rem))]' : 'h-[max(560px,calc(100vh-10rem))]'} overflow-auto [scrollbar-gutter:stable] bg-neutral-100 cursor-grab active:cursor-grabbing select-none touch-none`}
       >
         {ajuste > 0 && (
           <div

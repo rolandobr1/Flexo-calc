@@ -4,7 +4,7 @@
  */
 import { MANGA_DATABASE } from '../costo';
 import { desarrollosDisponibles } from '../dieline/manga';
-import { FRANJA_LATERAL, type AlineacionMarquilla, type Marquilla } from '../dieline/calculo';
+import type { AlineacionMarquilla, Marquilla } from '../dieline/calculo';
 import {
   cotaHorizontal,
   cotaVertical,
@@ -15,7 +15,9 @@ import {
   rayado,
   svgCuadricula,
   texto,
+  etiquetaSinTinta,
   type Cuadricula,
+  type SinTinta,
 } from '../dieline/svg';
 import { cotaLarga, pulgCorta, TEXTOS, type Idioma } from '../dieline/textos';
 import { MM_POR_PULGADA } from '../unidades';
@@ -63,8 +65,8 @@ export interface EntradaPlanoMarquillas {
   /** Repeticiones a lo largo del cilindro. */
   reps: number;
   marquilla: Marquilla;
-  /** Franja sin tinta de 0.25" en los bordes de cada rollo; solo si el usuario la pide. */
-  franjaSinTinta?: boolean;
+  /** Zonas sin tinta: a los lados de cada rollo y arriba y abajo del cilindro. null / sin dar = sin zonas. */
+  sinTinta?: SinTinta | null;
 }
 
 export interface RectMq {
@@ -84,7 +86,7 @@ export interface GeometriaMarquillas {
   /** Por repetición (de arriba hacia abajo) y, dentro de ella, por banda y de izquierda a derecha. */
   marquillas: RectMq[];
   alineacion: AlineacionMarquilla;
-  franjaSinTinta: boolean;
+  sinTinta: SinTinta | null;
 }
 
 export type CodigoAvisoMq = 'dato-invalido' | 'marquilla-fuera' | 'marquilla-franja';
@@ -137,14 +139,6 @@ export function calcularPlanoMarquillas(e: EntradaPlanoMarquillas): {
     };
 
   const avisos: AvisoMq[] = [];
-  const franja = e.franjaSinTinta ?? false;
-  if (franja && conMq && m.x < FRANJA_LATERAL - 1e-9)
-    avisos.push({
-      codigo: 'marquilla-franja',
-      bloquea: false,
-      mensaje: `La marquilla cae en la franja sin tinta del borde (${pulgCorta(FRANJA_LATERAL)}): ponla a X ${pulgCorta(FRANJA_LATERAL)} o más.`,
-    });
-
   const izq = m.x;
   const der = e.ancho - m.ancho - m.x;
   const xs = !conMq ? [] : m.cantidad === 2 ? [izq, der] : [m.lado === 'izq' ? izq : der];
@@ -154,6 +148,20 @@ export function calcularPlanoMarquillas(e: EntradaPlanoMarquillas): {
       : m.alineacion === 'inferior'
         ? e.repeticion - m.alto - m.altura
         : m.altura;
+  const st = e.sinTinta ?? null;
+  const EPS = 1e-9;
+  if (
+    st &&
+    conMq &&
+    (xs.some((x) => x < st.izq - EPS || x + m.ancho > e.ancho - st.der + EPS) ||
+      y0 < st.arriba - EPS ||
+      y0 + m.alto > e.repeticion - st.abajo + EPS)
+  )
+    avisos.push({
+      codigo: 'marquilla-franja',
+      bloquea: false,
+      mensaje: `La marquilla cae en una zona sin tinta (arriba ${pulgCorta(st.arriba)}, abajo ${pulgCorta(st.abajo)}, izquierda ${pulgCorta(st.izq)}, derecha ${pulgCorta(st.der)}): muévela fuera de esas franjas.`,
+    });
   const marquillas: RectMq[] = [];
   for (let r = 0; r < e.reps; r++)
     for (let b = 0; b < e.bandas; b++)
@@ -170,15 +178,19 @@ export function calcularPlanoMarquillas(e: EntradaPlanoMarquillas): {
       altoTotal: e.reps * e.repeticion,
       marquillas,
       alineacion: m.alineacion,
-      franjaSinTinta: franja,
+      sinTinta: st,
     },
     avisos,
   };
 }
 
-/** Por defecto: cuadros de 0.25" dentro de las franjas sin tinta del borde. */
-export function cuadriculaMarquillasPorDefecto(): Cuadricula {
-  return { paso: 0.25, lados: FRANJA_LATERAL, arriba: 0.25, abajo: 0.25 };
+/** Zonas sin tinta al activarlas: 0.25" en cada extremo. */
+export const SIN_TINTA_MARQUILLAS: SinTinta = { arriba: 0.25, abajo: 0.25, izq: 0.25, der: 0.25 };
+
+/** Por defecto: cuadros de 0.25" dentro de las zonas sin tinta. */
+export function cuadriculaMarquillasPorDefecto(st: SinTinta | null = null): Cuadricula {
+  const z = st ?? SIN_TINTA_MARQUILLAS;
+  return { paso: 0.25, lados: z.izq, der: z.der, arriba: z.arriba, abajo: z.abajo };
 }
 
 /** Origen del plano dentro del fragmento (lugar para las cotas) y márgenes. */
@@ -198,7 +210,6 @@ export function svgPlanoMarquillas(
   const H = geo.altoTotal;
   const A = geo.ancho;
   const R = geo.repeticion;
-  const L = FRANJA_LATERAL;
 
   // ---- Dibujo: el rollo, las divisiones entre repeticiones y los bordes de banda ----
   const piezas: string[] = [];
@@ -211,27 +222,33 @@ export function svgPlanoMarquillas(
     piezas.join('') +
     `</g><!--/dibujo-->`;
 
-  const cuadriculaG = svgCuadricula(W, H, cuadricula);
+  const cuadriculaG = svgCuadricula(W, H, cuadricula, T.cuadricula);
 
-  // ---- Sin tinta: franjas en los dos bordes de cada rollo ----
-  const clips: string[] = [];
-  const franjas: string[] = [];
-  for (let b = 0; geo.franjaSinTinta && b < geo.bandas; b++) {
-    for (const [lado, x] of [
-      ['izq', b * A],
-      ['der', (b + 1) * A - L],
-    ] as const) {
-      const id = `mq-franja-${b}-${lado}`;
-      clips.push(`<clipPath id="${id}"><rect x="${n(x)}" y="0" width="${n(L)}" height="${n(H)}"/></clipPath>`);
-      franjas.push(rayado(x, 0, L, H, id));
+  // ---- Sin tinta: a los lados de cada rollo y arriba y abajo del cilindro, con su medida escrita ----
+  const st = geo.sinTinta;
+  const zonas: [string, keyof SinTinta, number, number, number, number][] = [];
+  if (st) {
+    if (st.arriba > 0) zonas.push(['mq-franja-arriba', 'arriba', 0, 0, W, st.arriba]);
+    if (st.abajo > 0) zonas.push(['mq-franja-abajo', 'abajo', 0, H - st.abajo, W, st.abajo]);
+    for (let b = 0; b < geo.bandas; b++) {
+      if (st.izq > 0) zonas.push([`mq-franja-${b}-izq`, 'izq', b * A, 0, st.izq, H]);
+      if (st.der > 0) zonas.push([`mq-franja-${b}-der`, 'der', (b + 1) * A - st.der, 0, st.der, H]);
     }
   }
-  const sinTinta = `<g id="sin-tinta">${franjas.join('')}</g><!--/sin-tinta-->`;
+  const clips = zonas.map(
+    ([id, , x, y, w, h]) =>
+      `<clipPath id="${id}"><rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}"/></clipPath>`,
+  );
+  const sinTinta =
+    `<g id="sin-tinta">` +
+    zonas
+      .map(([id, e, x, y, w, h]) => rayado(x, y, w, h, id) + etiquetaSinTinta(e, x, y, w, h, st![e], T.sinTinta))
+      .join('') +
+    `</g><!--/sin-tinta-->`;
 
   // ---- Marquillas ----
   const mq = geo.marquillas;
   const primera = mq[0];
-  const distanciaX = primera ? Math.min(primera.x, A - primera.x - primera.ancho) : 0;
   // Etiqueta en renglones: nombre y tamaño en pulgadas y en mm (sin la ubicación).
   const mm = (v: number) => String(+(v * MM_POR_PULGADA).toFixed(2));
   const TAM_MQ = 0.3;

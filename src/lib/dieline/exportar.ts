@@ -15,7 +15,7 @@ export function nombreArchivo(
   empaque: string,
   idioma: Idioma,
   ext: 'pdf' | 'svg',
-  tipo: 'dieline' | 'marquillas' = 'dieline',
+  tipo: 'dieline' | 'marquillas' | 'plano' = 'dieline',
 ): string {
   const partes = [parte(codigo), parte(empaque)].filter(Boolean);
   return [...partes, tipo, idioma.toUpperCase()].join('_') + '.' + ext;

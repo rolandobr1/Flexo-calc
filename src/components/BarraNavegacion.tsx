@@ -29,7 +29,7 @@ export const presionable =
 export default function BarraNavegacion({ atras, atajo, secundaria, principal }: Props) {
   return (
     <div className="fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur border-t border-neutral-200 shadow-[0_-4px_16px_rgba(0,0,0,0.04)]">
-      <div className="max-w-5xl mx-auto px-4 md:px-8 py-3 flex items-center gap-3">
+      <div className="max-w-7xl mx-auto px-4 md:px-8 py-3 flex items-center gap-3">
         <div className="flex-1 min-w-fit">
           {atras && (
             <button

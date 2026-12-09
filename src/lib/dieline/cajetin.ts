@@ -11,18 +11,82 @@ const COLORES_N = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 type N = (typeof COLORES_N)[number];
 
 export type CampoCajetin =
-  | 'cliente' | 'empaque' | 'codigo' | 'material' | 'sustrato' | 'calibre' | 'lineatura' | 'fecha'
-  | 'revNo' | 'revDesc' | 'observaciones' | 'realizadoPor' | 'anchoMaterial' | 'distancia'
-  | 'maquina' | 'manga' | 'reps' | 'bandas' | `color${N}` | `anilox${N}`;
+  | 'cliente'
+  | 'empaque'
+  | 'codigo'
+  | 'material'
+  | 'sustrato'
+  | 'calibre'
+  | 'lineatura'
+  | 'fecha'
+  | 'revNo'
+  | 'revDesc'
+  | 'observaciones'
+  | 'realizadoPor'
+  | 'anchoMaterial'
+  | 'distancia'
+  | 'maquina'
+  | 'manga'
+  | 'reps'
+  | 'bandas'
+  | 'dimensiones'
+  | 'lipFlap'
+  | 'fuelle'
+  | 'planoNo'
+  | 'caras'
+  | 'juegos'
+  | 'costo'
+  | 'codigoBarras'
+  | `color${N}`
+  | `anilox${N}`;
 
 export const CAMPOS: CampoCajetin[] = [
-  'cliente', 'empaque', 'codigo', 'material', 'sustrato', 'calibre', 'lineatura', 'fecha', 'revNo', 'revDesc',
-  'observaciones', 'realizadoPor', 'anchoMaterial', 'distancia', 'maquina', 'manga', 'reps', 'bandas',
+  'cliente',
+  'empaque',
+  'codigo',
+  'material',
+  'sustrato',
+  'calibre',
+  'lineatura',
+  'fecha',
+  'revNo',
+  'revDesc',
+  'observaciones',
+  'realizadoPor',
+  'anchoMaterial',
+  'distancia',
+  'maquina',
+  'manga',
+  'reps',
+  'bandas',
+  'dimensiones',
+  'lipFlap',
+  'fuelle',
+  'planoNo',
+  'caras',
+  'juegos',
+  'costo',
+  'codigoBarras',
   ...COLORES_N.map((n) => `color${n}` as const),
   ...COLORES_N.map((n) => `anilox${n}` as const),
 ];
 
-export type DatosCajetin = Partial<Record<CampoCajetin, string>>;
+/**
+ * Datos del cajetín: textos por casilla, más las marcas del check list (FRENTE/REVERSO: 'X' = marcada)
+ * y la muestra de cada color (hex).
+ */
+export type DatosCajetin = Partial<Record<CampoCajetin | 'frente' | 'reverso' | `muestra${N}`, string>>;
+
+/** Muestra de color reconocida por el nombre (colores de proceso); null si no se reconoce. */
+export function colorDeNombre(nombre: string): string | null {
+  const t = nombre.trim().toUpperCase();
+  if (/^CYAN\b|^CIAN\b/.test(t)) return '#00aeef';
+  if (/^MAGENTA\b/.test(t)) return '#ec008c';
+  if (/^(AMARILLO|YELLOW)\b/.test(t)) return '#fff200';
+  if (/^(NEGRO|BLACK)\b/.test(t)) return '#000000';
+  if (/^(BLANCO|WHITE)\b/.test(t)) return '#ffffff';
+  return null;
+}
 
 /** En pulgadas, relativa a la esquina superior izquierda de la plantilla. */
 export interface Casilla {
@@ -70,7 +134,12 @@ const SOBRA_PT = 1;
 type Def = { r: Pt; a?: 'start' | 'middle'; color?: string; prefijo?: string; fija?: boolean; tam?: number };
 
 /** Convierte una casilla en puntos de la página original a pulgadas relativas al recorte. */
-function construir(origen: [number, number], tamPt: [number, number], defs: Record<CampoCajetin, Def>, tapasPt: TapaPt[]) {
+function construir(
+  origen: [number, number],
+  tamPt: [number, number],
+  defs: Record<CampoCajetin, Def>,
+  tapasPt: TapaPt[],
+) {
   const [ox, oy] = origen;
   const casillas = {} as Record<CampoCajetin, Casilla>;
   for (const campo of CAMPOS) {
@@ -132,9 +201,17 @@ const ES = construir(
     revDesc: { r: [300, 1878.4, 85, 16.6], color: AZUL },
     revNo: { r: [1196, 1849, 24, 15.8], a: 'start', color: ROJO },
     maquina: { r: [1215, 1905.4, 46, 15], fija: true },
-    manga: { r: [1165, 1932, 26, 13.8] }, // celda CIL.: 1160.7–1191.4
+    manga: { r: [1167.5, 1932, 14, 13.8], tam: 8 }, // celda CIL.: 1167–1182 (CARAS empieza en 1182)
     bandas: { r: [1206, 1932.8, 11, 10.7] },
     reps: { r: [1226, 1932.8, 11, 10.7] },
+    caras: { r: [1186, 1932.8, 11, 10.7] },
+    juegos: { r: [1249, 1932.8, 11, 10.7] },
+    costo: { r: [1170, 1968, 92, 16], a: 'start' },
+    lipFlap: { r: [655, 1890, 29, 9.4] },
+    fuelle: { r: [692, 1890, 24, 9.4] },
+    dimensiones: { r: [584, 1864.6, 138, 17.2] },
+    planoNo: { r: [1199, 1832.5, 50, 13], a: 'start', color: ROJO, tam: 12.3 },
+    codigoBarras: { r: [1433, 1999, 165, 24], a: 'start' },
     ...colores(760, 902, [1858.5, 1886.2, 1914.4, 1940.5]),
   },
   [
@@ -162,9 +239,17 @@ const EN = construir(
     revDesc: { r: [300, 1795.3, 85, 16.8], color: AZUL },
     revNo: { r: [1188, 1767, 26, 15.4], a: 'start', color: ROJO },
     maquina: { r: [1206, 1821.9, 46, 15], fija: true },
-    manga: { r: [1157, 1850, 26, 10.6] }, // celda CIL.: 1152.5–1183.7
+    manga: { r: [1160.5, 1850, 13, 10.6], tam: 7 }, // celda CIL.: 1160–1174 (SIDE empieza en 1174)
     bandas: { r: [1199, 1849.4, 9.5, 10.6] },
     reps: { r: [1218.5, 1849.4, 9.5, 10.6] },
+    caras: { r: [1178.3, 1849.4, 9.5, 10.6] },
+    juegos: { r: [1239.8, 1849.4, 9.5, 10.6] },
+    costo: { r: [1163, 1883, 90, 16], a: 'start' },
+    lipFlap: { r: [656, 1805.5, 30, 10.8] },
+    fuelle: { r: [691, 1805.5, 25, 10.8] },
+    dimensiones: { r: [584, 1781.4, 138, 19.5] },
+    planoNo: { r: [1195, 1751.5, 55, 13], a: 'start', color: ROJO, tam: 12.2 },
+    codigoBarras: { r: [1430, 1914, 150, 24], a: 'start' },
     ...colores(760, 899, [1775.4, 1802.6, 1830.1, 1856.5]),
   },
   [
@@ -173,10 +258,61 @@ const EN = construir(
   ],
 );
 
+/** Centro de las casillas FRENTE / REVERSO del check list, y cuadros de muestra de los colores (pulgadas). */
+type Punto = { x: number; y: number };
+type Cuadro = { x: number; y: number; ancho: number; alto: number };
+function extras(
+  origen: [number, number],
+  marcas: { frente: [number, number]; reverso: [number, number] },
+  x14: number,
+  x58: number,
+  filas: number[],
+): { marcas: Record<'frente' | 'reverso', Punto>; muestras: Record<N, Cuadro> } {
+  const [ox, oy] = origen;
+  const p = ([x, y]: [number, number]): Punto => ({ x: (x - ox) / 72, y: (y - oy) / 72 });
+  const muestras = {} as Record<N, Cuadro>;
+  COLORES_N.forEach((k) => {
+    const x = (k <= 4 ? x14 : x58) - 25 + 1.6;
+    const yc = filas[(k - 1) % 4];
+    muestras[k] = { x: (x - ox) / 72, y: (yc - 11.8 + 1.6 - oy) / 72, ancho: (21.6 - 3.2) / 72, alto: (23.5 - 3.2) / 72 };
+  });
+  return { marcas: { frente: p(marcas.frente), reverso: p(marcas.reverso) }, muestras };
+}
+const EXTRAS: Record<Idioma, ReturnType<typeof extras>> = {
+  es: extras([170, 1815], { frente: [715.3, 2024.3], reverso: [756, 2024.3] }, 760, 902, [1858.5, 1886.2, 1914.4, 1940.5]),
+  en: extras([180, 1730], { frente: [715.2, 1938.3], reverso: [755.3, 1938.3] }, 760, 899, [1775.4, 1802.6, 1830.1, 1856.5]),
+};
+
+/** X roja de una casilla marcada del check list. */
+function marca(nombre: 'frente' | 'reverso', c: Punto): string {
+  const r = 5 / 72;
+  const a = `stroke="${ROJO}" stroke-width="${n(1.6 / 72)}" stroke-linecap="round"`;
+  return (
+    `<g data-marca="${nombre}"><line x1="${n(c.x - r)}" y1="${n(c.y - r)}" x2="${n(c.x + r)}" y2="${n(c.y + r)}" ${a}/>` +
+    `<line x1="${n(c.x - r)}" y1="${n(c.y + r)}" x2="${n(c.x + r)}" y2="${n(c.y - r)}" ${a}/></g>`
+  );
+}
+
 /** La fecha de arriba (junto a "Rev. No.") repite la fecha del trabajo con otro formato. */
 const FECHA_ARRIBA: Record<Idioma, Casilla> = {
-  es: { x: (1192 - 170) / 72, y: (1864.6 - 1815) / 72, ancho: 72 / 72, alto: 15.4 / 72, tam: 12.3 / 72, alinear: 'start', color: ROJO },
-  en: { x: (1178 - 180) / 72, y: (1782.4 - 1730) / 72, ancho: 75 / 72, alto: 15.2 / 72, tam: 12.2 / 72, alinear: 'start', color: ROJO },
+  es: {
+    x: (1192 - 170) / 72,
+    y: (1864.6 - 1815) / 72,
+    ancho: 72 / 72,
+    alto: 15.4 / 72,
+    tam: 12.3 / 72,
+    alinear: 'start',
+    color: ROJO,
+  },
+  en: {
+    x: (1178 - 180) / 72,
+    y: (1782.4 - 1730) / 72,
+    ancho: 75 / 72,
+    alto: 15.2 / 72,
+    tam: 12.2 / 72,
+    alinear: 'start',
+    color: ROJO,
+  },
 };
 
 export const PLANTILLAS: Record<Idioma, Plantilla> = {
@@ -295,7 +431,8 @@ export function quitarLetras(svg: string, zonas: Zona[]): string {
     // La línea base del dato va en la parte de abajo de su casilla; las etiquetas impresas ("Fecha:", "Calibre:")
     // quedan arriba, así que no se tocan.
     const dentro = zonas.some(
-      (z) => x >= z.x - HOLGURA && x <= z.x + z.ancho + HOLGURA && y >= z.y + z.alto * 0.15 && y <= z.y + z.alto + HOLGURA,
+      (z) =>
+        x >= z.x - HOLGURA && x <= z.x + z.ancho + HOLGURA && y >= z.y + z.alto * 0.15 && y <= z.y + z.alto + HOLGURA,
     );
     return dentro ? '' : todo;
   });
@@ -325,6 +462,11 @@ export function svgCajetin(datos: DatosCajetin, idioma: Idioma): { svg: string; 
     ...p.tapas.map(tapa),
     ...CAMPOS.filter((c) => !p.casillas[c].fija).map((c) => escribir(p.casillas[c], valores[c] ?? '')),
     escribir(FECHA_ARRIBA[idioma], valores.fecha ? conBarras(valores.fecha) : ''),
+    ...COLORES_N.filter((k) => valores[`muestra${k}`]).map((k) => {
+      const q = EXTRAS[idioma].muestras[k];
+      return `<rect data-muestra="${k}" x="${n(q.x)}" y="${n(q.y)}" width="${n(q.ancho)}" height="${n(q.alto)}" fill="${esc(valores[`muestra${k}`]!)}"/>`;
+    }),
+    ...(['frente', 'reverso'] as const).filter((m) => valores[m]).map((m) => marca(m, EXTRAS[idioma].marcas[m])),
   ];
   return { svg: capas.join(''), ancho: p.ancho, alto: p.alto };
 }
